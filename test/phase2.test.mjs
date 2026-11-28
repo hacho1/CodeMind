@@ -162,7 +162,8 @@ test("STDIO exposes schemas, paginated tools, real activity and live changes", a
   };
   try {
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 11);
+    assert.ok(tools.length >= 11);
+    assert.ok(tools.every(({ annotations }) => annotations.readOnlyHint));
     assert.ok(tools.every(({ inputSchema, outputSchema }) => inputSchema.type === "object" && outputSchema.type === "object"));
     assert.equal((await call("get_project_overview")).fileCount, 2);
     const result = await call("search_symbols", { query: "compute", limit: 1 });

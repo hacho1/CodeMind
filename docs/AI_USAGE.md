@@ -3,7 +3,8 @@
 ## 사용한 개발 도구
 
 - OpenAI Codex를 구현, 문서 작성, 테스트 및 결과 해석에 사용했다.
-- 별도 독립형 Codex CLI 0.172.0 세션에서 `gpt-6.2-sol`과 `medium`으로 CodeMind MCP를 실제 호출했다. 기존 코드에서의 자체 분석과 새 코드에서의 도구 확인을 각각 기록했다. 저장소 전용 실행으로 Overview와 타입 검사도 다시 호출했다.
+- 독립형 Codex CLI 0.172.0에서 `gpt-6.2-sol`과 `medium`으로 기존 자체 분석과 0.3의 세 과제를 비교했다. 별도 작업 사본에서 Codex가 직접 작업을 변경하고 MCP로 인수인계 기록을 남겼다.
+- Claude Code 2.1.332와 Antigravity CLI 1.5.19의 Windows 실행 파일과 프로젝트 설정 경로를 확인했다. 제품 계정과 인증 상태는 각 CLI에 맡겼다. 실행에서 관측한 제한은 [0.3 검증 결과](0.3_VALIDATION.md)에 기록했다.
 - 설치된 Codebase Memory MCP로 초기 모듈 관계를 조사했다. 인덱싱에서 빠진 테스트는 소스를 읽어 대조했다.
 - 분석 정확도 수치는 합성 프로젝트와 정답 데이터, TypeScript 및 Node 실행 결과에서 계산했다. 모델의 설명이나 추정치를 측정값에 섞지 않았다.
 
@@ -15,6 +16,7 @@
 | `@modelcontextprotocol/server` | 2.4.0 | STDIO 서버 | Apache-2.0 |
 | `@modelcontextprotocol/client` | 2.4.0 | 실제 프로토콜 통합 테스트 | Apache-2.0 |
 | `zod` | 4.6.7 | 도구 및 API 스키마 | MIT |
+| `smol-toml` | 1.9.1 | Codex 프로젝트 설정 파싱과 등록 검증 | BSD-3-Clause |
 | `@types/node` | 24.19.4 | Node 타입 정보 | MIT |
 | `playwright-core` | 1.65.1 | 헤드리스 UI 검증 | Apache-2.0 |
 

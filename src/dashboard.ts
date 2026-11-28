@@ -60,6 +60,7 @@ const assets = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/style.css", ["style.css", "text/css; charset=utf-8"]],
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
+  ["/collaboration.js", ["collaboration.js", "text/javascript; charset=utf-8"]],
 ].map(([path, [file, type]]) => [path, { data: readFileSync(new URL("../web/" + file, import.meta.url)), type }]));
 
 function json(response: ServerResponse, status: number, value: unknown) {

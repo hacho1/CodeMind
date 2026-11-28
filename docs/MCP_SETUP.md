@@ -1,5 +1,19 @@
 # CodeMind MCP 설정
 
+## Agent Hub에서 연결
+
+대상 프로젝트를 열고 Agent Hub에서 설치 감지와 프로젝트 설정을 확인한다. 등록 미리보기에서 새 CodeMind 항목, 적용 대상, 백업 여부를 확인하고 적용한다. 같은 이름의 설정이 이미 있으면 복사 기능으로 필요한 값을 확인할 수 있다. 등록 해제는 이 화면에서 등록한 뒤 내용이 바뀌지 않은 CodeMind 항목에 적용된다. 다른 서버 항목은 보존되며, 자격증명이 있는 설정 파일은 화면에서 백업하거나 수정하지 않는다.
+
+| 에이전트 | 프로젝트 설정 | 프로젝트에서 확인할 일 |
+| --- | --- | --- |
+| Codex | `.codex/config.toml` | 프로젝트 신뢰를 적용하고 새 세션에서 `get_workspace_status`를 호출한다. [공식 MCP 가이드](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) |
+| Claude Code | `.mcp.json` | 로그인 후 프로젝트 서버를 승인하고 `/mcp`에서 확인한다. [공식 MCP 가이드](https://code.claude.com/docs/en/mcp) |
+| Antigravity | `.agents/mcp_config.json` | 해당 프로젝트에서 세션을 열고 MCP 관리 화면에서 서버와 권한을 확인한다. [공식 MCP 가이드](https://antigravity.google/docs/mcp) |
+
+CodeMind는 세 제품에서 제공하는 로컬 STDIO 형식을 사용한다. 제품의 사용자 범위 설정은 이 화면에서 변경하지 않는다. 설치 감지는 PATH 및 알려진 실행 파일 위치를 확인한다. 서버에 실제로 도달한 호출이 성공하면 마지막 성공 시간을 표시한다. 활성 연결 표시는 해당 프로세스의 성공한 호출을 근거로 한다. 공개 모델 에이전트로 확인한 범위는 [0.3 검증 결과](0.3_VALIDATION.md)에 있다.
+
+기본 MCP 세션의 도구 21개는 조회 전용이다. 기록 기능을 사용할 세션에 `--allow-writes`를 추가하면 SQLite 결정·작업·인수인계용 도구 6개가 열린다. 설정 미리보기에서 같은 옵션을 선택할 수 있다. 변경 도구를 호출할 수 있는 클라이언트는 로컬 세션 또는 신뢰한 에이전트로 제한해서 운영한다. 표에 표시되는 에이전트 종류는 클라이언트가 선언한 이름을 근거로 한다.
+
 ## Codex에서 연결
 
 대상 프로젝트와 CodeMind 서버 경로를 각각 지정한다. 이미 진행 중인 세션은 도구 목록을 새로 읽는 세션에서 확인한다. CodeMind 저장소의 프로젝트 설정은 신뢰된 프로젝트에서 적용되며, 공용 설치에는 아래처럼 절대 경로를 사용한다. [Codex MCP 설정](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) · [Codex 설정 우선순위](https://learn.chatgpt.com/docs/config-file/config-basic)
@@ -48,6 +62,28 @@ npm.cmd run codex:self
 검색과 관계 목록은 응답당 최대 50개다. 모듈 경로에는 위치와 컴파일러 해석 근거가 포함된다. 루트 경로는 서버를 시작할 때 결정한다. MCP 요청에서 임의의 프로젝트를 추가하거나 테스트를 실행할 수 없다.
 
 자체 분석은 `search_symbols`에서 `captureBaseline`을 찾고 반환된 ID로 `get_dependents`를 호출해 확인할 수 있다. 현재 열린 대화의 도구 목록과 별도 CLI 세션에서 관찰한 실제 MCP 호출을 구분한다. 브리지에서 선택된 로컬 프로젝트의 호출 기록을 확인할 수 있다.
+
+### 0.3 조회 도구
+
+| 도구 | 주요 입력과 응답 |
+| --- | --- |
+| `get_project_memory`, `search_project_memory` | `query`, `kind`, 페이지 범위. 기록, 작성자, 기준점, 첨부한 Guardian 근거와 최신성 |
+| `get_project_rules` | 사용자가 작성한 규칙과 제약의 제한된 목록 |
+| `get_active_tasks`, `get_task_context` | 작업 상태 필터 또는 `id`. 기록한 진행, 현재 검증과 작업 시작 이후 관측된 Git 변경 |
+| `get_handoff_context` | 인수인계 `id`. 완료·남은 단계, Git과 소스 기준점, 관련 코드, 규칙, 마지막 검증과 최신성 |
+| `get_relevant_context` | `symbol`, `file`, `query` 또는 `taskId`. `depth` 0–4, `maxBytes` 1,024–24,000, `limit` 1–30. `includeCode`로 발췌 포함, 다음 페이지에는 `nextOffset`과 `expectedFingerprint` 사용 |
+| `get_change_context` | 선택적 `taskId`. 관측한 Git 상태와 파일별 변경 요약 |
+| `check_task_conflicts`, `get_workspace_status` | `taskId` 또는 파일·심볼, 혹은 인자 없음. 선언된 중첩, 실제 미병합 경로, 인덱스와 프로젝트 ID |
+
+### 0.3 기록 도구
+
+| 도구 | 범위 |
+| --- | --- |
+| `record_project_decision` | 에이전트가 보고한 결정을 추가한다. 사용자 규칙과 검증 결과는 대시보드에서 작성한다. |
+| `start_task`, `record_task_progress`, `finish_task` | 새 작업, 단계 갱신, Guardian 근거 확인. 기존 레코드 수정에는 현재 `revision`이 필요하다. |
+| `create_handoff`, `accept_handoff` | 작업과 인수인계 상태를 함께 갱신한다. 구조화된 패킷을 읽은 뒤 올바른 수신 이름과 `revision`으로 수락한다. |
+
+권장 작업 흐름은 `get_workspace_status` → `start_task` → `get_relevant_context` → `record_task_progress`다. 인수인계가 필요하면 `create_handoff`의 ID를 다음 세션에 전달한다. 받은 에이전트는 `get_handoff_context`에서 현재 Git 기준점을 확인한 뒤 `accept_handoff`를 호출할 수 있다. 완료 전에 대시보드에서 Guardian 기준점과 승인된 테스트를 확인한다.
 
 ## 독립형 Codex CLI
 

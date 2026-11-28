@@ -1,0 +1,132 @@
+import { randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { lstatSync } from "node:fs";
+import { join } from "node:path";
+import { canonical, ignoredPath, inside } from "./project.ts";
+import { contentHash } from "./relations.ts";
+import { localStatePath } from "./state.ts";
+
+export type RecordType = "memory" | "task" | "handoff";
+export type RecordInfo = {
+  id: string;
+  projectId: string;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+};
+export type Stored<T> = T & RecordInfo;
+
+export function containsSecret(text: string) {
+  return /\b(?:gh[pousr]_[A-Za-z0-9]{24,}|github_pat_[A-Za-z0-9_]{24,}|sk-(?:proj-|ant-)?[A-Za-z0-9_-]{24,}|AIza[A-Za-z0-9_-]{32,})\b|-----BEGIN [\w ]*PRIVATE KEY-----|\bBearer\s+[A-Za-z0-9_.~+-]{12,}|\b(?:password|passwd|client_secret|api[_ -]?key|access[_ -]?token)\s*[:=]\s*["']?[A-Za-z0-9_.~!@#$%^&*+-]{8,}/i.test(text);
+}
+
+export function cleanText(text: string) {
+  if (containsSecret(text)) throw new Error("Records must not contain credentials or private keys.");
+  return text;
+}
+
+export function relativeFile(root: string, input: string) {
+  const normalized = input.replaceAll("\\", "/").replace(/^\.\//, "");
+  const parts = normalized.split("/");
+  if (normalized.length > 380 || !normalized || /[:*?<>|\x00-\x1f]/.test(normalized) ||
+    parts.some((part) => !part || part === "." || part === ".." || /[. ]$/.test(part)) ||
+    ignoredPath(normalized)) {
+    throw new Error("Use a non-sensitive project-relative file path.");
+  }
+  const resolved = join(root, normalized);
+  if (!inside(root, resolved)) throw new Error("File path must stay inside the project.");
+  return cleanText(normalized);
+}
+
+const storageName = "collaboration.sqlite";
+
+export class ProjectStore {
+  readonly projectId: string;
+  readonly #db: DatabaseSync;
+
+  constructor(root: string) {
+    this.projectId = contentHash(canonical(root).replaceAll("\\", "/")).slice(0, 32);
+    const path = localStatePath(root, storageName, true)!;
+    for (const suffix of ["-wal", "-shm", "-journal"]) {
+      const sidecar = lstatSync(path + suffix, { throwIfNoEntry: false });
+      if (sidecar && (!sidecar.isFile() || sidecar.isSymbolicLink())) {
+        throw new Error("CodeMind SQLite sidecars must be regular local files.");
+      }
+    }
+    this.#db = new DatabaseSync(path, { timeout: 5000 });
+    try {
+      this.#db.exec(`
+        PRAGMA journal_mode = WAL;
+        PRAGMA synchronous = FULL;
+        CREATE TABLE IF NOT EXISTS metadata (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS records (
+          kind TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL, updated_at TEXT NOT NULL,
+          data TEXT NOT NULL, PRIMARY KEY (kind, id)
+        ) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS records_order ON records(kind, updated_at DESC, id);
+      `);
+      this.transaction(() => {
+        this.#db.prepare("INSERT OR IGNORE INTO metadata VALUES ('project', ?)").run(this.projectId);
+        this.#db.prepare("INSERT OR IGNORE INTO metadata VALUES ('schema', '1')").run();
+        const owner = this.#db.prepare("SELECT value FROM metadata WHERE name = 'project'").get()?.value;
+        const schema = this.#db.prepare("SELECT value FROM metadata WHERE name = 'schema'").get()?.value;
+        if (owner !== this.projectId || schema !== "1") throw new Error("The record store belongs to a different project or schema.");
+      });
+    } catch (error) {
+      this.#db.close();
+      throw error;
+    }
+  }
+
+  close() { this.#db.close(); }
+  version() { return Number(this.#db.prepare("SELECT coalesce(sum(revision), 0) AS version FROM records").get()?.version ?? 0); }
+
+  transaction<T>(action: () => T): T {
+    this.#db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = action();
+      this.#db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      this.#db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  get<T>(kind: RecordType, id: string): Stored<T> {
+    const row = this.#db.prepare("SELECT data FROM records WHERE kind = ? AND id = ?").get(kind, id);
+    if (!row) throw new Error("The record was not found in this project.");
+    return JSON.parse(String(row.data)) as Stored<T>;
+  }
+
+  list<T>(kind: RecordType, { query = "", filter = "", offset = 0, limit = 20 } = {}) {
+    const columns = kind === "memory" ? "$.kind" : "$.status";
+    const sql = ` WHERE kind = ? AND (? = '' OR (kind = 'task' AND ? = 'active' AND json_extract(data, '$.status') NOT IN ('completed', 'cancelled')) OR json_extract(data, '${columns}') = ?)
+      AND (? = '' OR instr(lower(data), lower(?)) > 0)`;
+    const parameters = [kind, filter, filter, filter, query, query];
+    const total = Number(this.#db.prepare("SELECT count(*) AS count FROM records" + sql).get(...parameters)?.count ?? 0);
+    const values = this.#db.prepare("SELECT data FROM records" + sql + " ORDER BY updated_at DESC, id LIMIT ? OFFSET ?")
+      .all(...parameters, limit, offset);
+    return {
+      total, offset, limit, nextOffset: offset + values.length < total ? offset + values.length : null,
+      items: values.map(({ data }) => JSON.parse(String(data)) as Stored<T>),
+    };
+  }
+
+  insert<T>(kind: RecordType, data: T): Stored<T> {
+    const at = new Date().toISOString();
+    const row = { ...data, id: randomUUID(), projectId: this.projectId, revision: 1, createdAt: at, updatedAt: at };
+    this.#db.prepare("INSERT INTO records VALUES (?, ?, ?, ?, ?)")
+      .run(kind, row.id, row.revision, row.updatedAt, JSON.stringify(row));
+    return row;
+  }
+
+  update<T>(kind: RecordType, row: Stored<T>, expectedRevision: number): Stored<T> {
+    if (row.revision !== expectedRevision) throw new Error("The record changed. Reload it before saving.");
+    const next = { ...row, revision: row.revision + 1, updatedAt: new Date().toISOString() };
+    const change = this.#db.prepare("UPDATE records SET revision = ?, updated_at = ?, data = ? WHERE kind = ? AND id = ? AND revision = ?")
+      .run(next.revision, next.updatedAt, JSON.stringify(next), kind, row.id, expectedRevision);
+    if (Number(change.changes) !== 1) throw new Error("The record changed. Reload it before saving.");
+    return next;
+  }
+}

@@ -1,0 +1,229 @@
+import { randomUUID } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parse as parseToml } from "smol-toml";
+import { z } from "zod";
+import { agentForClient, type Collaboration } from "./collaboration.ts";
+import { canonical } from "./project.ts";
+import { containsSecret } from "./project-store.ts";
+import { contentHash } from "./relations.ts";
+import { agentActivity, localStatePath } from "./state.ts";
+
+export const bridgeAgent = z.enum(["codex", "claude-code", "antigravity"]);
+type Agent = z.output<typeof bridgeAgent>;
+type AgentEntry = { command: string; args: string[]; cwd?: string; type?: string };
+type Document = { mcpServers?: Record<string, unknown>; mcp_servers?: Record<string, unknown>; [key: string]: unknown };
+export const bridgePreview = z.object({ agent: bridgeAgent, action: z.enum(["register", "remove"]), writes: z.boolean().optional() }).strict();
+export const bridgeApply = bridgePreview.extend({ expectation: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
+
+const adapter = {
+  codex: { name: "Codex", file: ".codex/config.toml", format: "toml", commands: ["codex"],
+    docs: "https://learn.chatgpt.com/docs/extend/mcp?surface=cli",
+    advice: "Open a trusted project in a new Codex session or use the explicit CodeMind launcher." },
+  "claude-code": { name: "Claude Code", file: ".mcp.json", format: "json", commands: ["claude"],
+    docs: "https://code.claude.com/docs/en/mcp",
+    advice: "Approve this project-scoped server in Claude Code and check /mcp." },
+  antigravity: { name: "Antigravity", file: ".agents/mcp_config.json", format: "json", commands: ["agy", "antigravity"],
+    docs: "https://antigravity.google/docs/mcp",
+    advice: "Reload workspace servers in the Antigravity MCP manager and check the client permissions." },
+} as const;
+const entrySchema = z.object({ command: z.string(), args: z.array(z.string()), cwd: z.string().optional(), type: z.string().optional() });
+const installation = fileURLToPath(new URL("../", import.meta.url));
+const tomlStart = "# CodeMind managed entry";
+const tomlEnd = "# End CodeMind managed entry";
+
+function commandDetected(agent: Agent) {
+  const supplied = { codex: process.env.CODEMIND_CODEX, "claude-code": process.env.CODEMIND_CLAUDE, antigravity: process.env.CODEMIND_AGY };
+  const local = {
+    codex: process.platform === "win32" ? ".local/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe" : "",
+    "claude-code": process.platform === "win32" ? ".local/claude/node_modules/@anthropic-ai/claude-code-win32-x64/claude.exe" : "",
+    antigravity: process.platform === "win32" ? ".local/antigravity/agy.exe" : ".local/antigravity/agy",
+  }[agent];
+  if (supplied[agent] && existsSync(supplied[agent])) return true;
+  if (local && existsSync(join(installation, local))) return true;
+  if (agent === "codex" && process.env.CODEX_APP_RUNTIME_CLI_PATH && existsSync(process.env.CODEX_APP_RUNTIME_CLI_PATH)) return true;
+  const suffixes = process.platform === "win32" ? [".exe", ".cmd", ".bat"] : [""];
+  const separator = process.platform === "win32" ? ";" : ":";
+  const dirs = (process.env.PATH ?? "").split(separator).filter(Boolean);
+  const profile = process.env.USERPROFILE ?? process.env.HOME;
+  if (profile) dirs.push(join(profile, ".local", "bin"));
+  return dirs.some((dir) => adapter[agent].commands.some((command) =>
+    suffixes.some((suffix) => existsSync(join(dir.replace(/^"|"$/g, ""), command + suffix)))));
+}
+
+function configPath(root: string, agent: Agent, create = false) {
+  const file = join(root, adapter[agent].file);
+  const parent = dirname(file);
+  if (parent !== root) {
+    const folder = lstatSync(parent, { throwIfNoEntry: false });
+    if (folder && (!folder.isDirectory() || folder.isSymbolicLink())) throw new Error("The project configuration directory must be a regular directory.");
+    if (!folder && create) mkdirSync(parent);
+  }
+  const present = lstatSync(file, { throwIfNoEntry: false });
+  if (present && (!present.isFile() || present.isSymbolicLink())) throw new Error("The project configuration must be a regular file.");
+  if (present && present.size > 256_000) throw new Error("Configuration is larger than the supported preview limit.");
+  return { file, present: !!present };
+}
+
+function loadConfig(root: string, agent: Agent) {
+  const { file, present } = configPath(root, agent);
+  const text = present ? readFileSync(file, "utf8") : "";
+  const parsed = text.trim() ? (adapter[agent].format === "toml" ? parseToml(text) : JSON.parse(text)) as Document : {};
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("The agent configuration is not an object.");
+  const entries = adapter[agent].format === "toml" ? parsed.mcp_servers : parsed.mcpServers;
+  if (entries !== undefined && (!entries || typeof entries !== "object" || Array.isArray(entries))) throw new Error("The MCP server map is not an object.");
+  return { file, present, text, parsed, entry: entries?.codemind };
+}
+
+function trimmedPath(path: string) { return path.replaceAll("\\", "/"); }
+function makeEntry(root: string, serverEntry: string, agent: Agent, writes: boolean): AgentEntry {
+  return {
+    command: trimmedPath(process.execPath),
+    args: [trimmedPath(serverEntry), trimmedPath(root), ...(writes ? ["--allow-writes"] : [])],
+    ...(agent === "codex" ? { cwd: trimmedPath(root) } : {}),
+    ...(agent === "claude-code" ? { type: "stdio" } : {}),
+  };
+}
+
+function displayEntry(agent: Agent, entry: AgentEntry) {
+  if (adapter[agent].format !== "toml") return JSON.stringify({ mcpServers: { codemind: entry } }, null, 2);
+  return [
+    "[mcp_servers.codemind]",
+    "command = " + JSON.stringify(entry.command),
+    "args = " + JSON.stringify(entry.args),
+    "cwd = " + JSON.stringify(entry.cwd),
+  ].join("\n");
+}
+
+function receiptPath(root: string, agent: Agent, write: boolean) {
+  return localStatePath(root, "bridge-" + agent + ".json", write);
+}
+
+function managed(root: string, agent: Agent, entry: unknown) {
+  const path = receiptPath(root, agent, false);
+  try {
+    if (!path || !existsSync(path) || entry === undefined) return false;
+    return JSON.parse(readFileSync(path, "utf8")).hash === contentHash(JSON.stringify(entry));
+  } catch { return false; }
+}
+
+function validateEntry(root: string, raw: unknown) {
+  const parsed = entrySchema.safeParse(raw);
+  if (!parsed.success) return { valid: false, writeTools: false };
+  const entry = parsed.data;
+  const cwd = entry.cwd ? resolve(root, entry.cwd) : root;
+  const command = entry.command.split(/[\\/]/).at(-1)?.toLowerCase();
+  try {
+    return {
+      valid: (command === "node" || command === "node.exe") && (!isAbsolute(entry.command) || existsSync(entry.command)) &&
+        entry.args.length >= 2 && /(?:^|[\\/])server\.(?:ts|js)$/.test(entry.args[0]) && existsSync(resolve(cwd, entry.args[0])) &&
+        canonical(realpathSync(resolve(cwd, entry.args[1]))) === canonical(root),
+      writeTools: entry.args.includes("--allow-writes"),
+    };
+  } catch { return { valid: false, writeTools: false }; }
+}
+
+function credentialConfigured(document: unknown): boolean {
+  if (!document || typeof document !== "object") return false;
+  for (const [key, value] of Object.entries(document)) {
+    if (typeof value === "string" && /(?:^|[-_])(?:authorization|api[-_]?key|token|password|client[-_]?secret|private[-_]?key|cookie)$/i.test(key) &&
+      !/^\$\{(?:env:)?[A-Za-z_][A-Za-z0-9_]*\}$/.test(value) && value.trim().length > 0) return true;
+    if (credentialConfigured(value)) return true;
+  }
+  return false;
+}
+
+function mutation(root: string, serverEntry: string, input: z.output<typeof bridgePreview>) {
+  const { agent, action, writes = false } = input;
+  const previous = loadConfig(root, agent);
+  if (containsSecret(previous.text) || credentialConfigured(previous.parsed)) {
+    throw new Error("This file contains credentials. Use the copyable entry and edit it in the agent.");
+  }
+  if (action === "register" && previous.entry !== undefined) throw new Error("A CodeMind entry already exists and was preserved.");
+  if (action === "remove" && !managed(root, agent, previous.entry)) throw new Error("Only an unchanged entry registered by this dashboard may be removed.");
+  const entry = makeEntry(root, serverEntry, agent, writes);
+  const snippet = displayEntry(agent, (action === "remove" ? entrySchema.parse(previous.entry) : entry));
+  let content;
+  if (adapter[agent].format === "toml") {
+    if (action === "register") content = previous.text.trimEnd() + (previous.text.trim() ? "\n\n" : "") + tomlStart + "\n" + snippet + "\n" + tomlEnd + "\n";
+    else {
+      const start = previous.text.indexOf(tomlStart + "\n");
+      const end = previous.text.indexOf(tomlEnd + "\n", start);
+      if (start < 0 || end < 0) throw new Error("The registered TOML block changed.");
+      content = previous.text.slice(0, start) + previous.text.slice(end + tomlEnd.length + 1);
+    }
+    parseToml(content);
+  } else {
+    const servers = { ...previous.parsed.mcpServers };
+    if (action === "register") servers.codemind = entry;
+    else delete servers.codemind;
+    content = JSON.stringify({ ...previous.parsed, mcpServers: servers }, null, 2) + "\n";
+  }
+  return {
+    previous, entry, content, snippet,
+    expectation: contentHash(JSON.stringify([agent, action, previous.present, previous.text, content])),
+  };
+}
+
+export function previewRegistration(root: string, serverEntry: string, input: z.output<typeof bridgePreview>) {
+  const plan = mutation(root, serverEntry, input);
+  return { path: adapter[input.agent].file, action: input.action, backup: plan.previous.present, entry: plan.snippet,
+    expectation: plan.expectation, change: input.action === "register" ? "Add one CodeMind entry" : "Remove the dashboard-managed CodeMind entry" };
+}
+
+export function applyRegistration(local: Collaboration, root: string, serverEntry: string, input: z.output<typeof bridgeApply>) {
+  return local.store.transaction(() => {
+    const plan = mutation(root, serverEntry, input);
+    if (plan.expectation !== input.expectation) throw new Error("Configuration changed since preview. Review the fresh preview.");
+    let backup: string | null = null;
+    if (plan.previous.present) {
+      backup = "bridge-" + input.agent + "-" + randomUUID() + ".bak";
+      writeFileSync(localStatePath(root, backup, true)!, plan.previous.text, { flag: "wx" });
+    }
+    const { file } = configPath(root, input.agent, true);
+    if (!plan.previous.present) writeFileSync(file, plan.content, { flag: "wx" });
+    else {
+      const temp = file + "." + randomUUID() + ".tmp";
+      try {
+        writeFileSync(temp, plan.content, { flag: "wx" });
+        if (loadConfig(root, input.agent).text !== plan.previous.text) throw new Error("Configuration changed during apply.");
+        renameSync(temp, file);
+      } finally { rmSync(temp, { force: true }); }
+    }
+    if (input.action === "register") {
+      const installed = loadConfig(root, input.agent).entry;
+      writeFileSync(receiptPath(root, input.agent, true)!, JSON.stringify({ hash: contentHash(JSON.stringify(installed)) }));
+    }
+    return { registered: input.action === "register", path: adapter[input.agent].file, backup };
+  });
+}
+
+export function hub(local: Collaboration, root: string, serverEntry: string) {
+  const activity = agentActivity(root);
+  const tasks = local.tasks({ limit: 30 }).items;
+  const profiles = bridgeAgent.options.map((agent) => {
+    let configuration = { registered: false, valid: false, managed: false, writeTools: false, error: null as string | null };
+    try {
+      const loaded = loadConfig(root, agent);
+      configuration = {
+        registered: loaded.entry !== undefined, ...validateEntry(root, loaded.entry),
+        managed: managed(root, agent, loaded.entry), error: null,
+      };
+    } catch { configuration.error = "The project MCP configuration could not be parsed or opened."; }
+    const calls = activity.calls.filter(({ client }) => agentForClient(client) === agent);
+    const running = activity.sessions.filter(({ client, state }) => state === "running" && agentForClient(client ?? undefined) === agent);
+    const succeeded = calls.filter(({ status }) => status === "ok");
+    return {
+      id: agent, name: adapter[agent].name, installed: commandDetected(agent), configPath: adapter[agent].file,
+      docs: adapter[agent].docs, advice: adapter[agent].advice, configuration,
+      snippet: displayEntry(agent, makeEntry(root, serverEntry, agent, false)),
+      lastCall: calls[0]?.at ?? null, lastSuccess: succeeded[0]?.at ?? null,
+      lastError: calls.find(({ status }) => status === "error")?.error ?? null,
+      recentCalls: calls.length, successfulCalls: succeeded.length, failedCalls: calls.length - succeeded.length,
+      connected: running.some(({ session }) => succeeded.some((call) => call.session === session)),
+      recentTask: tasks.find(({ owner }) => owner === agent) ?? null,
+    };
+  });
+  return { profiles, calls: activity.calls, sessions: activity.sessions, error: activity.error };
+}

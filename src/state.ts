@@ -16,7 +16,8 @@ function stat(path: string) {
   }
 }
 
-function stateFile(root: string, name: StateName, create: boolean) {
+export function localStatePath(root: string, name: string, create: boolean) {
+  if (!/^[a-z0-9][a-z0-9.-]{0,100}$/i.test(name)) throw new Error("Invalid local state file name.");
   const directory = join(root, ".codemind");
   if (!stat(directory) && create) {
     try { mkdirSync(directory); } catch (error) {
@@ -33,7 +34,7 @@ function stateFile(root: string, name: StateName, create: boolean) {
 }
 
 export function readState<T>(root: string, name: StateName): T | null {
-  const path = stateFile(root, name, false);
+  const path = localStatePath(root, name, false);
   const file = path && stat(path);
   if (!path || !file) return null;
   if (file.size > maxStateBytes) throw new Error("CodeMind state exceeds 48 MiB.");
@@ -41,7 +42,7 @@ export function readState<T>(root: string, name: StateName): T | null {
 }
 
 export function saveState(root: string, name: StateName, value: unknown) {
-  const path = stateFile(root, name, true)!;
+  const path = localStatePath(root, name, true)!;
   const data = JSON.stringify(value);
   if (Buffer.byteLength(data) > maxStateBytes) throw new Error("CodeMind state exceeds 48 MiB.");
   const temporary = path + "." + randomUUID() + ".tmp";
@@ -63,10 +64,12 @@ export type AgentEvent = {
   tool?: string;
   status?: "ok" | "error";
   elapsedMs?: number;
+  error?: string;
+  contextBytes?: number;
 };
 
 export function recordAgentEvent(root: string, event: AgentEvent) {
-  const path = stateFile(root, "agent-events.jsonl", true)!;
+  const path = localStatePath(root, "agent-events.jsonl", true)!;
   appendFileSync(path, JSON.stringify(event) + "\n");
 }
 
@@ -77,7 +80,7 @@ function processExists(pid: number) {
 
 export function agentActivity(root: string) {
   try {
-    const path = stateFile(root, "agent-events.jsonl", false);
+    const path = localStatePath(root, "agent-events.jsonl", false);
     const events: AgentEvent[] = [];
     if (path && stat(path)) {
       const fd = openSync(path, "r");

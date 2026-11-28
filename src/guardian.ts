@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { relative } from "node:path";
 import ts from "typescript";
 import { checkProject, resolveProjectFile } from "./project.ts";
-import { fileId, traceRelations } from "./relations.ts";
+import { contentHash, fileId, traceRelations } from "./relations.ts";
 import { readState, saveState } from "./state.ts";
 import { compactChanges, compareSnapshots, type IndexState, type Snapshot, type Workspace } from "./workspace.ts";
 
@@ -17,6 +17,7 @@ type TestRun = {
   passed: boolean;
   output: string;
   outputClipped: boolean;
+  fingerprints: Record<string, string>;
 };
 const testExtension = /\.(?:test|spec)\.[cm]?[jt]sx?$/i;
 
@@ -85,6 +86,7 @@ async function runApprovedTests(root: string, files: string[]): Promise<TestRun>
     if (!path) throw new Error("Approved test file disappeared: " + file);
     return path;
   });
+  const fingerprints = Object.fromEntries(paths.map((path, index) => [files[index], contentHash(readFileSync(path, "utf8"))]));
   const command = [process.execPath, "--test", ...files];
   const timeoutMs = 90_000;
   const env = { ...process.env };
@@ -111,8 +113,16 @@ async function runApprovedTests(root: string, files: string[]): Promise<TestRun>
     child.on("error", (error) => append(error.message + "\n"));
     child.once("close", (exitCode) => {
       clearTimeout(timer);
-      resolve({ command, exitCode, timedOut, passed: exitCode === 0 && !timedOut, output, outputClipped });
+      resolve({ command, exitCode, timedOut, passed: exitCode === 0 && !timedOut, output, outputClipped, fingerprints });
     });
+  });
+}
+
+export function testEvidenceCurrent(root: string, fingerprints: Record<string, string>) {
+  return Object.entries(fingerprints).every(([file, hash]) => {
+    const path = resolveProjectFile(root, file);
+    try { return !!path && contentHash(readFileSync(path, "utf8")) === hash; }
+    catch { return false; }
   });
 }
 
@@ -181,7 +191,7 @@ export async function verify(workspace: Workspace, approved: string[], runTests:
   let currentResult = true;
   try {
     workspace.refresh();
-    currentResult = workspace.status.revision === revision;
+    currentResult = workspace.status.revision === revision && (!tests || testEvidenceCurrent(workspace.root, tests.fingerprints));
   } catch {
     currentResult = false;
   }

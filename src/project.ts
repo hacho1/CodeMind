@@ -15,7 +15,8 @@ const ignoredFolders = new Set(["node_modules", ".git", ".codemind", ".local", "
 export const canonical = (path: string) => ts.sys.useCaseSensitiveFileNames ? path : path.toLowerCase();
 
 export function ignoredPath(path: string) {
-  return path.split(/[\\/]/).some((part) => ignoredFolders.has(part.toLowerCase()));
+  return path.split(/[\\/]/).some((part) => ignoredFolders.has(part.toLowerCase()) ||
+    /^\.env(?:\.|$)|^(?:secrets?|credentials?)(?:\.|$)|\.(?:pem|pfx|key)$/i.test(part));
 }
 
 export function inside(root: string, file: string): string | undefined {

@@ -1,3 +1,5 @@
+import { collaborationViews } from "/collaboration.js";
+
 const outlet = document.querySelector("#view");
 const notice = document.querySelector("#notice");
 const state = {
@@ -51,7 +53,11 @@ const titles = {
   impact: ["Impact Analysis", "변경할 심볼을 선택하고 직접 참조와 간접 영향 경로를 확인합니다."],
   live: ["Live Changes", "외부 편집 이후 감지한 파일, 심볼, 관계의 변경 기록입니다."],
   verify: ["Change Guardian", "기준점과 비교해 새 오류와 검토가 필요한 코드를 확인합니다."],
-  agents: ["Agent Bridge", "실제로 연결한 MCP 클라이언트와 도구 호출을 확인합니다."],
+  agents: ["Agent Hub", "설치와 등록 상태, 실제 MCP 호출을 확인합니다."],
+  memory: ["Project Memory", "개발 규칙과 결정, 작업 근거를 찾아봅니다."],
+  tasks: ["Task Center", "담당 작업, 관측된 변경과 검증 상태를 확인합니다."],
+  handoff: ["Handoff Center", "완료된 단계와 다음 에이전트가 이어갈 내용을 확인합니다."],
+  context: ["Context Inspector", "선별한 파일과 전달 근거, 데이터 크기를 확인합니다."],
 };
 
 async function request(name, args = {}) {
@@ -83,8 +89,11 @@ async function refresh(force = false) {
     document.querySelector("#watch-state").textContent = next.status.watching ? "로컬 파일 감시 중" : "주기적 상태 확인";
     paintStatus(next.status);
     const activityChanged = JSON.stringify(prior?.activity) !== JSON.stringify(next.activity);
+    const writing = document.activeElement?.matches("input, textarea, select");
+    const collaborationChanged = prior?.collaborationVersion !== next.collaborationVersion;
     if (force || !prior || prior.status.revision !== next.status.revision ||
-      (["overview", "agents"].includes(state.view) && activityChanged)) await render();
+      (["overview", "agents"].includes(state.view) && activityChanged && !writing) ||
+      (["memory", "tasks", "handoff", "agents"].includes(state.view) && collaborationChanged && !writing)) await render();
   } catch (error) {
     notice.hidden = false;
     notice.dataset.state = "error";
@@ -93,6 +102,7 @@ async function refresh(force = false) {
 }
 
 function nav(view) {
+  if (state.view !== view) window.scrollTo({ top: 0, behavior: "instant" });
   state.view = view;
   state.message = "";
   for (const item of document.querySelectorAll("[data-view]")) {
@@ -172,6 +182,8 @@ function graph(map) {
     node.setAttribute("aria-pressed", String(item.id === map.selected));
     node.setAttribute("aria-label", item.name + ", " + item.file);
     node.dataset.nodeId = item.id;
+    node.classList.toggle("task-target", Boolean(item.taskTarget));
+    node.classList.toggle("modified", Boolean(item.modified));
     node.title = item.qualifiedName;
     node.style.left = location[0] * 100 + "%";
     node.style.top = location[1] * 100 + "%";
@@ -218,7 +230,7 @@ function searchForm(value, placeholder, submit) {
 }
 
 async function codeMap() {
-  const map = await request("map", { mode: state.mode, id: state.node, query: state.query, folder: state.folder });
+  const map = await request("map", { mode: state.mode, id: state.node, query: state.query, folder: state.folder, taskId: state.taskOverlay });
   const detailed = map.selected && await request("details", { id: map.selected, startLine: state.sourceLine });
   const folders = element("select", "");
   folders.setAttribute("aria-label", "폴더 필터");
@@ -238,7 +250,7 @@ async function codeMap() {
     state.query = query; state.node = undefined; state.sourceLine = undefined; void render();
   });
   return group("div", "map-layout",
-    group("section", "panel", group("div", "map-tools", modes, folders, search), graph(map),
+    group("section", "panel", group("div", "map-tools", modes, folders, search, state.taskOverlay && button("작업 강조 해제", () => { state.taskOverlay = undefined; void render(); })), graph(map),
       group("footer", "graph-foot", element("span", "legend", "선택 항목과의 관계"),
         element("span", "", map.total + "개 중 " + map.nodes.length + "개 표시 · 간선 " + map.edges.length))),
     detailed ? inspector(detailed) : card("코드 미리보기", element("p", "muted", "그래프에서 파일이나 심볼을 선택하세요.")));
@@ -404,6 +416,8 @@ function agents() {
       element("pre", "output", "codex mcp add codemind -- node " + [serverEntry, root].map((path) => JSON.stringify(path.replaceAll("\\", "/"))).join(" "))));
 }
 
+const shared = collaborationViews({ request, render, refresh, navigate: nav, state, element, group, card, button, list, disclosure, time });
+
 async function render() {
   const id = ++renderId;
   observer?.disconnect();
@@ -413,7 +427,7 @@ async function render() {
   try {
     if (state.data?.status) paintStatus(state.data.status);
     if (!state.data?.overview) { outlet.replaceChildren(head, element("p", "empty", "분석 결과를 기다리고 있습니다.")); return; }
-    const views = { overview, map: codeMap, impact, live, verify: guardian, agents };
+    const views = { overview, map: codeMap, impact, live, verify: guardian, ...shared, agents: () => shared.agents(agents()) };
     const content = await views[state.view]();
     if (id === renderId) outlet.replaceChildren(head, content);
   } catch (error) {

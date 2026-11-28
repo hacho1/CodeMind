@@ -16,7 +16,7 @@ function chromiumPath() {
   ].find(existsSync);
 }
 
-test("built dashboard renders the graph, live diff, Guardian report and real MCP activity", { timeout: 120_000 }, async (t) => {
+test("built dashboard renders graph, live diff, Guardian, Memory, Tasks, Handoff, Context and agent configuration", { timeout: 160_000 }, async (t) => {
   const root = fixture(t, {
     "src/core.ts": "export const compute = (input: number) => input * 2;",
     "src/view.ts": 'import { compute } from "./core.ts"; export const display = () => compute(2);',
@@ -64,7 +64,7 @@ test("built dashboard renders the graph, live diff, Guardian report and real MCP
     const mcp = fileURLToPath(new URL("../src/server.ts", import.meta.url));
     await client.connect(new StdioClientTransport({ command: process.execPath, args: [mcp, root] }));
     assert.ok((await client.callTool({ name: "get_project_overview", arguments: {} })).structuredContent);
-    await page.getByRole("button", { name: "Agent Bridge" }).click();
+    await page.getByRole("button", { name: "Agent Hub" }).click();
     await page.getByRole("cell", { name: "get_project_overview", exact: true }).waitFor();
 
     await page.getByRole("button", { name: "Change Guardian", exact: true }).click();
@@ -81,6 +81,51 @@ test("built dashboard renders the graph, live diff, Guardian report and real MCP
     await page.getByRole("button", { name: "표시된 테스트 실행 승인" }).click();
     await page.getByRole("heading", { name: "새 진단 1" }).waitFor();
     await page.getByText("테스트 종료 코드 1", { exact: true }).waitFor();
+
+    await page.getByRole("button", { name: "Project Memory", exact: true }).click();
+    await page.getByLabel("기억 제목", { exact: true }).fill("Stable public units");
+    await page.getByLabel("기억 내용", { exact: true }).fill("Keep the existing public unit.");
+    await page.getByRole("button", { name: "기억 저장", exact: true }).click();
+    await page.getByText("Stable public units", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Task Center", exact: true }).click();
+    await page.getByLabel("작업 제목", { exact: true }).fill("Scale improvement");
+    await page.getByLabel("최초 요청", { exact: true }).fill("Update the scale calculation.");
+    await page.getByLabel("작업 목표", { exact: true }).fill("Preserve display behavior.");
+    await page.getByLabel("대상 파일 경로", { exact: true }).fill("src/core.ts");
+    await page.getByLabel("남은 단계", { exact: true }).fill("Update calculation\nVerify display");
+    await page.getByRole("button", { name: "작업 저장", exact: true }).click();
+    await page.getByLabel("상태 변경", { exact: true }).selectOption("in_progress");
+    await page.getByLabel("완료에 추가할 단계", { exact: true }).fill("Update calculation");
+    await page.getByRole("button", { name: "진행 저장", exact: true }).click();
+    await page.locator(".chip").filter({ hasText: /^진행 중$/ }).waitFor();
+    await page.getByRole("button", { name: "Code Map에서 대상 보기", exact: true }).click();
+    await page.locator(".graph-node.task-target").waitFor();
+    await page.getByRole("button", { name: "Task Center", exact: true }).click();
+    await page.getByLabel("다음 에이전트", { exact: true }).selectOption("claude-code");
+    await page.getByLabel("이어갈 내용", { exact: true }).fill("Verify display in the existing test.");
+    await page.getByRole("button", { name: "인수인계 저장", exact: true }).click();
+    await page.getByRole("heading", { name: "공유 작업 컨텍스트", exact: true }).waitFor();
+    await page.getByText("1 / 2단계 완료", { exact: true }).waitFor();
+    if (process.env.CODEMIND_HANDOFF_SCREENSHOT) {
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+      await page.screenshot({ path: process.env.CODEMIND_HANDOFF_SCREENSHOT, fullPage: true, animations: "disabled" });
+    }
+    await page.getByRole("button", { name: "이 작업 수락", exact: true }).click();
+    await page.getByText(/수락 기록 local-user/).waitFor();
+    await page.getByRole("button", { name: "Context Inspector", exact: true }).click();
+    await page.getByLabel("정확한 심볼 이름", { exact: true }).fill("compute");
+    await page.getByLabel("프로젝트 상대 경로", { exact: true }).fill("src/core.ts");
+    await page.getByLabel("제한된 코드 발췌 포함", { exact: true }).check();
+    await page.getByRole("button", { name: "컨텍스트 계산", exact: true }).click();
+    await page.getByText(/\d[\d,]* \/ 8,500 B/).waitFor();
+    await page.getByRole("button", { name: "Agent Hub", exact: true }).click();
+    const claude = page.locator(".agent-profiles section").filter({ has: page.getByRole("heading", { name: "Claude Code", exact: true }) });
+    await claude.getByText("설정과 등록", { exact: true }).click();
+    await claude.getByRole("button", { name: "등록 미리보기", exact: true }).click();
+    await claude.getByText("새 프로젝트 설정 파일을 작성합니다.", { exact: true }).waitFor();
+    await claude.getByRole("button", { name: "이 변경 적용", exact: true }).click();
+    await claude.getByText("프로젝트 등록됨", { exact: true }).waitFor();
+    assert.ok(existsSync(root + "/.mcp.json"));
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("button", { name: "Code Map", exact: true }).click();

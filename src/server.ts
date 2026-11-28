@@ -2,16 +2,21 @@ import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
-import { relatedTests } from "./guardian.ts";
+import { Collaboration } from "./collaboration.ts";
+import { registerCollaboration } from "./mcp-collaboration.ts";
+import { containsSecret } from "./project-store.ts";
+import { relatedTests, testEvidenceCurrent } from "./guardian.ts";
 import { checkProject } from "./project.ts";
 import { changedFiles, dependencies, inspectImpact, nodeDetails, overview, page, searchSymbols } from "./queries.ts";
 import { readState, recordAgentEvent, type AgentEvent } from "./state.ts";
 import { Workspace } from "./workspace.ts";
 
 const [directory, ...extra] = process.argv.slice(2);
-if (!directory || extra.length) throw new Error("Usage: node src/server.ts <project-directory>");
+if (!directory || extra.length > 1 || extra.some((flag) => flag !== "--allow-writes")) throw new Error("Usage: node src/server.ts <project-directory> [--allow-writes]");
+const allowWrites = extra.includes("--allow-writes");
 const workspace = new Workspace(directory);
-const serverVersion = "0.2.0";
+const serverVersion = "0.3.0";
+const collaboration = new Collaboration(workspace);
 const session = randomUUID();
 let client: string | undefined;
 let started = false;
@@ -26,7 +31,7 @@ function record(type: AgentEvent["type"], fields: Partial<AgentEvent> = {}) {
   }
 }
 
-process.once("exit", () => { if (started) record("end"); workspace.close(); });
+process.once("exit", () => { if (started) record("end"); collaboration.close(); workspace.close(); });
 const noArgs = z.object({});
 const text = z.string().trim().min(1).max(500);
 const pagination = { offset: z.number().int().min(0).max(1_000_000).optional(), limit: z.number().int().min(1).max(50).optional() };
@@ -51,28 +56,36 @@ const dependencyInput = z.object({
 serveStdio(() => {
   const server = new McpServer({ name: "CodeMind", version: serverVersion }, { maxToolInputElements: 256 });
   const useClient = () => {
-    client ??= server.server.getClientVersion()?.name;
+    const declaredName = server.server.getClientVersion()?.name;
+    if (declaredName && !containsSecret(declaredName)) client ??= declaredName.slice(0, 120);
     if (!started) { started = true; record("start"); }
   };
   server.server.oninitialized = useClient;
   workspace.startWatching();
 
   function tool<I extends z.ZodObject, O extends z.ZodObject>(
-    name: string, description: string, inputSchema: I, outputSchema: O, run: (args: z.output<I>) => object,
+    name: string, description: string, inputSchema: I, outputSchema: O, run: (args: z.output<I>) => object, readOnly = true,
   ) {
     server.registerTool(name, {
       description, inputSchema: inputSchema as z.ZodObject, outputSchema: outputSchema as z.ZodObject,
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: readOnly, destructiveHint: false, openWorldHint: false },
     }, (args) => {
       useClient();
       const start = performance.now();
       let status: "ok" | "error" = "error";
+      let errorText: string | undefined;
+      let contextBytes: number | undefined;
       try {
         const result = outputSchema.parse(run(inputSchema.parse(args))) as Record<string, unknown>;
         status = "ok";
+        if (name === "get_relevant_context" && typeof result.bytes === "number") contextBytes = result.bytes;
         return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        errorText = containsSecret(message) ? "Tool operation failed" : message.slice(0, 220);
+        throw new Error(errorText);
       } finally {
-        record("call", { tool: name, status, elapsedMs: Math.round(performance.now() - start) });
+        record("call", { tool: name, status, elapsedMs: Math.round(performance.now() - start), error: errorText, contextBytes });
       }
     });
   }
@@ -138,7 +151,8 @@ serveStdio(() => {
     () => {
       const saved = readState<Awaited<ReturnType<typeof import("./guardian.ts").verify>>>(workspace.root, "validation.json");
       if (!saved) return { available: false };
-      const current = workspace.refresh().snapshot.fingerprint === saved.fingerprint;
+      const current = workspace.refresh().snapshot.fingerprint === saved.fingerprint &&
+        (!saved.tests?.fingerprints || testEvidenceCurrent(workspace.root, saved.tests.fingerprints));
       return {
         available: true, at: saved.at, current: current && saved.current, baselineAt: saved.baselineAt,
         diagnostics: saved.diagnostics, tests: saved.tests && { passed: saved.tests.passed, exitCode: saved.tests.exitCode },
@@ -146,5 +160,6 @@ serveStdio(() => {
       };
     });
 
+  registerCollaboration(tool, collaboration, () => ({ channel: "mcp", label: client ?? "unknown-client" }), allowWrites);
   return server;
 });

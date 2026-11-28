@@ -10,6 +10,11 @@ flowchart LR
   W --> M["STDIO MCP"]
   W --> U["분석 Worker와 로컬 대시보드"]
   W --> V["Change Guardian"]
+  W --> C["컨텍스트 선별과 Git 근거"]
+  M --> C
+  U --> C
+  M --> D["프로젝트 SQLite"]
+  U --> D
   M --> S["로컬 MCP 활동 기록"]
   V --> R["로컬 기준점과 검증 결과"]
   S --> U
@@ -23,6 +28,8 @@ flowchart LR
 - `src/guardian.ts`가 기준점의 파일 해시, 심볼, 관계, 진단을 현재 값과 비교한다. 타입 진단은 위치 줄이 바뀌어도 같은 파일·코드·내용의 개수를 대조한다. 승인된 테스트는 명령 셸을 거치지 않고 대상 프로젝트에서 Node 테스트 러너로 실행한다.
 - `src/dashboard.ts`가 루프백 HTTP의 정적 화면과 API를 제공하고 `src/dashboard-worker.ts`에서 분석을 실행한다. 브라우저는 파일을 직접 열지 않고 API가 전달한 분석 결과와 지정된 소스 범위만 표시한다.
 - `src/server.ts`가 각 MCP 도구의 입출력 계약과 실제 호출을 연결한다. 대시보드와 MCP는 같은 분석 모듈을 사용하고 로컬 상태 파일을 공유한다. 각 프로세스의 인덱스와 변경 기록은 독립적으로 갱신된다.
+- `src/collaboration.ts`가 기억, 작업 및 인수인계의 기록과 출처를 관리한다. `src/git-context.ts`는 작업 시작 시 변경 목록과 현재 관측을 비교하고 이름이 바뀐 경로 및 Git 미병합 상태를 읽는다.
+- `src/context.ts`는 명시적으로 요청된 경로·심볼, 컴파일러 관계, 테스트, 규칙, 이전 기록과 Git을 조합한다. 항목마다 선택 근거와 위치를 포함한다. 이름 유사도는 규칙 기반이다.
 
 ## 기존 구현 점검
 
@@ -41,4 +48,10 @@ flowchart LR
 
 프로젝트 선택은 서버를 시작할 때 지정한다. HTTP는 루프백에만 열고, 변경 동작은 동일 출처의 JSON 요청을 받는다. 상태 파일은 대상 아래의 일반 디렉터리와 파일만 사용한다. 텍스트 미리보기는 인덱싱된 경로로 제한하고 화면에서 텍스트로 렌더링한다. 기준점에는 비교를 위한 프로젝트 소스가 로컬에 저장된다.
 
-기술 선택은 TypeScript 6.0.3의 JavaScript Language Service와 로컬 STDIO MCP SDK 2.4.0을 유지했다. [TypeScript Language Service](https://github.com/microsoft/TypeScript/wiki/Using-the-Language-Service-API) · [MCP STDIO](https://ts.sdk.modelcontextprotocol.io/v2/serving/stdio) · [Node.js fs.watch](https://nodejs.org/docs/latest-v24.x/api/fs.html#fswatchfilename-options-listener)
+협업 기록은 정규화된 루트가 소유한 `.codemind/collaboration.sqlite`에 둔다. D 드라이브에서 내장 `node:sqlite`의 WAL을 확인했다. `BEGIN IMMEDIATE`, 최대 5초 쓰기 대기, 낙관적 레코드 리비전으로 여러 프로세스가 같은 작업을 갱신한다. 인수인계 생성과 수락은 각각 작업과 인수인계의 상태를 한 트랜잭션에 반영한다. SQLite 사이드카와 설정 백업은 로컬 산출물이다.
+
+작업은 관측된 Git 변경, 등록된 대상, 완료·남은 단계와 변경 시점의 출처를 저장한다. 완료 요청은 현재 인덱스에서 대상 변경을 확인하고 실제 Guardian 타입 검사와 승인 테스트가 성공했을 때 완료된다. 승인 테스트 파일의 해시도 기록해 나중에 바뀌면 검증 근거를 이전 상태로 표시한다. 사용자가 테스트 유형의 기억에 같은 결과를 첨부할 수 있다.
+
+인덱스의 파일 해시와 Git 기준점이 바뀌면 작업 기록 및 기억에서 확인이 필요한 상태를 반환한다. 선언한 파일·심볼 중첩, 기존 작업 중 변경과 Git 미병합 상태를 보여 준다. 파일 변경만으로 변경 주체는 확인할 수 없다.
+
+기술 선택은 TypeScript 6.0.3 Language Service와 로컬 STDIO MCP SDK 2.4.0을 유지했다. [TypeScript Language Service](https://github.com/microsoft/TypeScript/wiki/Using-the-Language-Service-API) · [MCP STDIO](https://ts.sdk.modelcontextprotocol.io/v2/serving/stdio) · [Node.js SQLite](https://nodejs.org/docs/latest-v24.x/api/sqlite.html)
