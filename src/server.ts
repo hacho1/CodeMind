@@ -1,42 +1,150 @@
-import { realpathSync, statSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
-import { analyzeChangeImpact } from "./impact.ts";
-import { validateChanges } from "./project.ts";
+import { relatedTests } from "./guardian.ts";
+import { checkProject } from "./project.ts";
+import { changedFiles, dependencies, inspectImpact, nodeDetails, overview, page, searchSymbols } from "./queries.ts";
+import { readState, recordAgentEvent, type AgentEvent } from "./state.ts";
+import { Workspace } from "./workspace.ts";
 
 const [directory, ...extra] = process.argv.slice(2);
-if (!directory || extra.length) {
-  throw new Error("Usage: node src/server.ts <project-directory>");
-}
-const project = realpathSync(directory);
-if (!statSync(project).isDirectory()) throw new Error("The project path must be a directory.");
+if (!directory || extra.length) throw new Error("Usage: node src/server.ts <project-directory>");
+const workspace = new Workspace(directory);
+const serverVersion = "0.2.0";
+const session = randomUUID();
+let client: string | undefined;
+let started = false;
+let loggingError = false;
 
-function result(output: Record<string, unknown>) {
-  return {
-    content: [{ type: "text" as const, text: JSON.stringify(output) }],
-    structuredContent: output,
-  };
+function record(type: AgentEvent["type"], fields: Partial<AgentEvent> = {}) {
+  try {
+    recordAgentEvent(workspace.root, { at: new Date().toISOString(), session, pid: process.pid, serverVersion, type, client, ...fields });
+  } catch (error) {
+    if (!loggingError) console.error("CodeMind activity journal unavailable:", error instanceof Error ? error.message : String(error));
+    loggingError = true;
+  }
 }
+
+process.once("exit", () => { if (started) record("end"); workspace.close(); });
+const noArgs = z.object({});
+const text = z.string().trim().min(1).max(500);
+const pagination = { offset: z.number().int().min(0).max(1_000_000).optional(), limit: z.number().int().min(1).max(50).optional() };
+const count = z.number().int().nonnegative();
+const location = z.object({ file: z.string(), line: z.number().int().positive(), column: z.number().int().positive() });
+const symbol = location.extend({ id: z.string(), name: z.string(), qualifiedName: z.string(), kind: z.string() }).passthrough();
+const relation = location.extend({ from: z.string(), to: z.string(), kind: z.string(), evidence: z.string() }).passthrough();
+const trail = z.object({ id: z.string(), chain: z.array(relation) });
+const indexStatus = z.object({
+  state: z.enum(["indexing", "stale", "ready", "error"]), revision: count, watching: z.boolean(),
+}).passthrough();
+const diagnostic = z.object({ code: count, category: z.string(), message: z.string(), location: location.optional() });
+const pageOf = <T extends z.ZodType>(items: T) => z.object({
+  total: count, offset: count, limit: count, items: z.array(items), nextOffset: count.nullable(),
+}).passthrough();
+const impactFile = z.object({ file: z.string(), referenceCount: count, references: z.array(location) });
+const importEvidence = location.extend({ imports: z.string(), specifier: z.string() });
+const dependencyInput = z.object({
+  id: text, depth: z.number().int().min(1).max(5).optional(), kind: text.optional(), ...pagination,
+});
 
 serveStdio(() => {
-  const server = new McpServer({ name: "CodeMind", version: "0.1.0" });
-  server.registerTool("analyze_change_impact", {
-    description: "Find TypeScript references to a declaration and downstream import chains in this project. Call before changing a shared symbol. Supply the declaration file for duplicate names.",
-    inputSchema: z.object({
-      symbol: z.string().trim().min(1).max(200),
-      file: z.string().min(1).max(500).optional().describe("Project-relative declaration file"),
-      line: z.number().int().positive().optional().describe("1-based declaration line"),
-      depth: z.number().int().min(0).max(5).optional().describe("Maximum indirect import depth, default 3"),
-    }),
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  }, (query) => result(analyzeChangeImpact(project, query)));
+  const server = new McpServer({ name: "CodeMind", version: serverVersion }, { maxToolInputElements: 256 });
+  const useClient = () => {
+    client ??= server.server.getClientVersion()?.name;
+    if (!started) { started = true; record("start"); }
+  };
+  server.server.oninitialized = useClient;
+  workspace.startWatching();
 
-  server.registerTool("validate_changes", {
-    description: "Run TypeScript pre-emit diagnostics on current project files. This checks types and compiler diagnostics without running project scripts.",
-    inputSchema: z.object({}),
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  }, () => result(validateChanges(project)));
+  function tool<I extends z.ZodObject, O extends z.ZodObject>(
+    name: string, description: string, inputSchema: I, outputSchema: O, run: (args: z.output<I>) => object,
+  ) {
+    server.registerTool(name, {
+      description, inputSchema: inputSchema as z.ZodObject, outputSchema: outputSchema as z.ZodObject,
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    }, (args) => {
+      useClient();
+      const start = performance.now();
+      let status: "ok" | "error" = "error";
+      try {
+        const result = outputSchema.parse(run(inputSchema.parse(args))) as Record<string, unknown>;
+        status = "ok";
+        return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result };
+      } finally {
+        record("call", { tool: name, status, elapsedMs: Math.round(performance.now() - start) });
+      }
+    });
+  }
+
+  tool("get_project_overview", "Summarize TypeScript files, symbols, relationship types, imported packages, and detected module cycles.", noArgs,
+    z.object({ name: z.string(), index: indexStatus, fileCount: count, symbolCount: count, relationCount: count }).passthrough(),
+        () => {
+      const result = overview(workspace.refresh(), workspace.status);
+      return {
+        ...result,
+        folderCount: result.folders.length, folders: result.folders.slice(0, 24),
+        packageCount: result.packages.length, packages: result.packages.slice(0, 24),
+      };
+    });
+
+  tool("search_symbols", "Search compiler-resolved declarations in the current project. Returns paginated symbol IDs.", z.object({
+    query: text.optional(), folder: text.optional(), kind: text.optional(), ...pagination,
+  }), pageOf(symbol), (args) => searchSymbols(workspace.refresh(), args));
+
+  tool("get_symbol_details", "Find an indexed symbol or file by ID. A short source excerpt is available on request.", z.object({
+    id: text, includeCode: z.boolean().optional(), startLine: z.number().int().positive().optional(),
+  }), symbol, ({ id, includeCode, startLine }) => nodeDetails(workspace.refresh(), id, includeCode, startLine));
+
+  for (const direction of ["out", "in"] as const) {
+    tool(direction === "out" ? "get_dependencies" : "get_dependents",
+      "Trace compiler-confirmed " + (direction === "out" ? "outgoing dependencies" : "incoming dependents") + " from an indexed file or symbol ID.",
+      dependencyInput, pageOf(trail).extend({ id: z.string(), direction: z.enum(["in", "out"]) }),
+      (query) => dependencies(workspace.refresh(), query, direction));
+  }
+
+  tool("analyze_change_impact", "Find TypeScript references and downstream evidence before changing a shared symbol.", z.object({
+    symbol: z.string().trim().min(1).max(200), file: text.optional(), line: z.number().int().positive().optional(),
+    depth: z.number().int().min(0).max(5).optional(), ...pagination,
+  }), z.object({
+    target: location.extend({ symbol: z.string() }), directFileCount: count, direct: z.array(impactFile),
+    indirectFileCount: count, indirect: z.array(z.object({ file: z.string(), chain: z.array(importEvidence) })),
+    relatedSymbols: pageOf(trail),
+  }).passthrough(), (args) => inspectImpact(workspace.refresh(), args));
+
+  tool("get_changed_files", "List tracked file changes and branch transitions observed since the MCP process started.", z.object(pagination),
+    pageOf(z.object({ path: z.string(), kind: z.string(), revision: count, author: z.literal("unknown") }).passthrough()),
+    (query) => { workspace.refresh(); return changedFiles(workspace, query); });
+
+  tool("validate_changes", "Check current TypeScript pre-emit diagnostics without running project scripts.", noArgs, z.object({
+    passed: z.boolean(), errorCount: count, diagnosticCount: count, diagnostics: z.array(diagnostic),
+  }).passthrough(), () => checkProject(workspace.refresh().project));
+
+  tool("get_index_status", "Read the current index revision, freshness and file watcher status.", noArgs, indexStatus,
+        () => {
+      if (workspace.status.state === "indexing") {
+        try { workspace.refresh(); } catch { /* Return the captured index error. */ }
+      }
+      return workspace.status;
+    });
+
+  tool("get_related_tests", "Find statically related test files included in the project tsconfig. This does not run tests.",
+    z.object({ files: z.array(text).min(1).max(20), ...pagination }),
+    pageOf(z.object({ file: z.string(), related: z.boolean(), evidence: z.array(z.string()) })),
+    ({ files, ...bounds }) => page(relatedTests(workspace.refresh(), files, []), bounds));
+
+  tool("get_validation_report", "Read the saved Guardian report summary. The dashboard runs approved tests.",
+    noArgs, z.object({ available: z.boolean(), at: z.string().optional(), current: z.boolean().optional() }).passthrough(),
+    () => {
+      const saved = readState<Awaited<ReturnType<typeof import("./guardian.ts").verify>>>(workspace.root, "validation.json");
+      if (!saved) return { available: false };
+      const current = workspace.refresh().snapshot.fingerprint === saved.fingerprint;
+      return {
+        available: true, at: saved.at, current: current && saved.current, baselineAt: saved.baselineAt,
+        diagnostics: saved.diagnostics, tests: saved.tests && { passed: saved.tests.passed, exitCode: saved.tests.exitCode },
+        needsFix: saved.needsFix.slice(0, 25), review: saved.review.slice(0, 15), unverified: saved.unverified,
+      };
+    });
 
   return server;
 });

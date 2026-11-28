@@ -1,32 +1,38 @@
-import { realpathSync } from "node:fs";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { realpathSync, statSync } from "node:fs";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import ts from "typescript";
 
 export type SourceLocation = { file: string; line: number; column: number };
-
-type Project = {
+export type Project = {
+  root: string;
   service: ts.LanguageService;
   program: ts.Program;
   sources: Map<string, ts.SourceFile>;
   sourcePath: (fileName: string) => string | undefined;
 };
 
-function inside(root: string, file: string): string | undefined {
+const ignoredFolders = new Set(["node_modules", ".git", ".codemind", ".local", ".codemind-bench", "dist", "coverage"]);
+export const canonical = (path: string) => ts.sys.useCaseSensitiveFileNames ? path : path.toLowerCase();
+
+export function ignoredPath(path: string) {
+  return path.split(/[\\/]/).some((part) => ignoredFolders.has(part.toLowerCase()));
+}
+
+export function inside(root: string, file: string): string | undefined {
   const path = relative(root, file);
-  if (!path || isAbsolute(path) || path === ".." || path.startsWith(`..${sep}`)) {
-    return undefined;
-  }
+  if (!path || isAbsolute(path) || path === ".." || path.startsWith(".." + sep)) return undefined;
   return path.split(sep).join("/");
 }
 
-function projectSource(root: string, file: string): string | undefined {
-  const path = inside(root, file);
-  if (!path || !/\.(?:tsx?|[cm]ts)$/i.test(path)) return undefined;
-  if (path.split("/").some((part) => /^(?:node_modules|\.git)$/i.test(part))) {
-    return undefined;
-  }
+export function resolveProjectFile(root: string, name: string): string | undefined {
+  if (!name || isAbsolute(name) || /^[a-z]:/i.test(name) || name.split(/[\\/]/).includes("..")) return undefined;
+  const candidate = resolve(root, name);
+  const path = inside(root, candidate);
+  if (!path || ignoredPath(path)) return undefined;
   try {
-    return inside(root, realpathSync(file)) ? path : undefined;
+    const real = realpathSync(candidate);
+    const realPath = inside(root, real);
+    return realPath && !ignoredPath(realPath) && statSync(real).isFile() ? real : undefined;
   } catch {
     return undefined;
   }
@@ -36,62 +42,105 @@ function diagnosticMessage(diagnostic: ts.Diagnostic): string {
   return ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n");
 }
 
-export function withProject<T>(directory: string, inspect: (project: Project) => T): T {
-  const root = realpathSync(directory);
+function readConfig(root: string) {
   const configPath = join(root, "tsconfig.json");
   const config = ts.readConfigFile(configPath, ts.sys.readFile);
   if (config.error) throw new Error(diagnosticMessage(config.error));
-
   const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, root, undefined, configPath);
   if (parsed.errors.length) throw new Error(parsed.errors.map(diagnosticMessage).join("\n"));
   if (parsed.projectReferences?.length) {
     throw new Error("Select a TypeScript project whose tsconfig.json has no project references.");
   }
+  return parsed;
+}
 
-  const service = ts.createLanguageService({
-    ...ts.sys,
-    useCaseSensitiveFileNames: () => ts.sys.useCaseSensitiveFileNames,
-    getCompilationSettings: () => parsed.options,
-    getScriptFileNames: () => parsed.fileNames,
-    getScriptVersion: () => "1",
-    getScriptSnapshot(file) {
-      const source = ts.sys.readFile(file);
-      return source === undefined ? undefined : ts.ScriptSnapshot.fromString(source);
-    },
-    getCurrentDirectory: () => root,
-    getDefaultLibFileName: ts.getDefaultLibFilePath,
-  });
+export function openProject(directory: string) {
+  const root = realpathSync(directory);
+  if (!statSync(root).isDirectory()) throw new Error("The project path must be a directory.");
+  const cache = new Map<string, { text: string; version: string; snapshot: ts.IScriptSnapshot }>();
+  let configKey = "";
+  let fileNames: string[] = [];
+  let options: ts.CompilerOptions = {};
+  let generation = 0;
+  let service: ts.LanguageService | undefined;
+  let project: Project | undefined;
 
-  try {
-    const program = service.getProgram();
-    if (!program) throw new Error("TypeScript could not create the project.");
+  function remember(file: string, value?: string) {
+    if (value === undefined) {
+      cache.delete(canonical(file));
+      return undefined;
+    }
+    const previous = cache.get(canonical(file));
+    if (previous?.text === value) return previous;
+    const entry = { text: value, version: String(generation), snapshot: ts.ScriptSnapshot.fromString(value) };
+    cache.set(canonical(file), entry);
+    return entry;
+  }
+
+  function refresh(forceResolution = false): Project {
+    const parsed = readConfig(root);
+    const key = JSON.stringify([parsed.fileNames, parsed.options]);
+    let reset = forceResolution || key !== configKey;
+    generation += 1;
+    let changed = reset;
+    for (const source of project?.program.getSourceFiles() ?? []) {
+      if (project?.program.isSourceFileDefaultLibrary(source)) continue;
+      const text = ts.sys.readFile(source.fileName);
+      const previous = cache.get(canonical(source.fileName));
+      if (previous?.text === text) continue;
+      changed = true;
+      reset ||= text === undefined;
+      remember(source.fileName, text);
+    }
+    if (project && !changed) return project;
+
+    configKey = key;
+    fileNames = parsed.fileNames;
+    options = parsed.options;
+    if (reset) {
+      service?.dispose();
+      project = undefined;
+      service = ts.createLanguageService({
+        ...ts.sys,
+        useCaseSensitiveFileNames: () => ts.sys.useCaseSensitiveFileNames,
+        getCompilationSettings: () => options,
+        getScriptFileNames: () => fileNames,
+        getScriptVersion: (file) => cache.get(canonical(file))?.version ?? "",
+        getScriptSnapshot: (file) => (cache.get(canonical(file)) ?? remember(file, ts.sys.readFile(file)))?.snapshot,
+        getProjectVersion: () => String(generation),
+        getCurrentDirectory: () => root,
+        getDefaultLibFileName: ts.getDefaultLibFilePath,
+      });
+    }
+    const program = service?.getProgram();
+    if (!program || !service) throw new Error("TypeScript could not create the project.");
     const sources = new Map<string, ts.SourceFile>();
     for (const source of program.getSourceFiles()) {
-      if (program.isSourceFileDefaultLibrary(source) || program.isSourceFileFromExternalLibrary(source)) {
-        continue;
-      }
-      const file = projectSource(root, source.fileName);
-      if (file) sources.set(file, source);
+      if (program.isSourceFileDefaultLibrary(source) || program.isSourceFileFromExternalLibrary(source)) continue;
+      const file = inside(root, source.fileName);
+      if (file && /\.(?:tsx?|[cm]ts)$/i.test(file) && resolveProjectFile(root, file)) sources.set(file, source);
     }
-    const canonical = ts.sys.useCaseSensitiveFileNames
-      ? (file: string) => file
-      : (file: string) => file.toLowerCase();
-    const sourcePaths = new Map(
-      [...sources.keys()].map((file) => [canonical(file), file]),
-    );
-
-    return inspect({
-      service,
-      program,
-      sources,
+    const paths = new Map([...sources.keys()].map((file) => [canonical(file), file]));
+    project = {
+      root, service, program, sources,
       sourcePath(fileName) {
         const path = inside(root, fileName);
-        return path ? sourcePaths.get(canonical(path)) : undefined;
+        return path ? paths.get(canonical(path)) : undefined;
       },
-    });
-  } finally {
-    service.dispose();
+    };
+    const compilerPaths = new Set(program.getSourceFiles().map(({ fileName }) => canonical(fileName)));
+    for (const path of cache.keys()) {
+      if (!compilerPaths.has(path)) cache.delete(path);
+    }
+    return project;
   }
+
+  return { root, refresh, close: () => service?.dispose() };
+}
+
+export function withProject<T>(directory: string, inspect: (project: Project) => T): T {
+  const session = openProject(directory);
+  try { return inspect(session.refresh()); } finally { session.close(); }
 }
 
 export function locate(source: ts.SourceFile, file: string, position: number): SourceLocation {
@@ -99,28 +148,30 @@ export function locate(source: ts.SourceFile, file: string, position: number): S
   return { file, line: line + 1, column: character + 1 };
 }
 
+export function checkProject({ program, sources, sourcePath }: Project, limit = 25) {
+  const diagnostics = ts.getPreEmitDiagnostics(program);
+  const errorCount = diagnostics.filter(({ category }) => category === ts.DiagnosticCategory.Error).length;
+  return {
+    check: "TypeScript pre-emit diagnostics",
+    compilerVersion: ts.version,
+    sourceFiles: sources.size,
+    passed: errorCount === 0,
+    errorCount,
+    diagnosticCount: diagnostics.length,
+    diagnostics: diagnostics.slice(0, limit).map((diagnostic) => {
+      const file = diagnostic.file && sourcePath(diagnostic.file.fileName);
+      return {
+        code: diagnostic.code,
+        category: ts.DiagnosticCategory[diagnostic.category].toLowerCase(),
+        message: diagnosticMessage(diagnostic),
+        location: file && diagnostic.file && diagnostic.start !== undefined
+          ? locate(diagnostic.file, file, diagnostic.start)
+          : undefined,
+      };
+    }),
+  };
+}
+
 export function validateChanges(directory: string) {
-  return withProject(directory, ({ program, sources, sourcePath }) => {
-    const diagnostics = ts.getPreEmitDiagnostics(program);
-    const errorCount = diagnostics.filter(({ category }) => category === ts.DiagnosticCategory.Error).length;
-    return {
-      check: "TypeScript pre-emit diagnostics",
-      compilerVersion: ts.version,
-      sourceFiles: sources.size,
-      passed: errorCount === 0,
-      errorCount,
-      diagnosticCount: diagnostics.length,
-      diagnostics: diagnostics.slice(0, 25).map((diagnostic) => {
-        const file = diagnostic.file && sourcePath(diagnostic.file.fileName);
-        return {
-          code: diagnostic.code,
-          category: ts.DiagnosticCategory[diagnostic.category].toLowerCase(),
-          message: diagnosticMessage(diagnostic),
-          location: file && diagnostic.file && diagnostic.start !== undefined
-            ? locate(diagnostic.file, file, diagnostic.start)
-            : undefined,
-        };
-      }),
-    };
-  });
+  return withProject(directory, checkProject);
 }

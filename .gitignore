@@ -2,3 +2,5 @@ node_modules/
 .local/
 .codemind-bench/
 *.tsbuildinfo
+.codemind/
+dist/

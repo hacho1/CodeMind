@@ -1,0 +1,207 @@
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { relative } from "node:path";
+import ts from "typescript";
+import { checkProject, resolveProjectFile } from "./project.ts";
+import { fileId, traceRelations } from "./relations.ts";
+import { readState, saveState } from "./state.ts";
+import { compactChanges, compareSnapshots, type IndexState, type Snapshot, type Workspace } from "./workspace.ts";
+
+type CompilerResult = ReturnType<typeof checkProject>;
+type Diagnostic = CompilerResult["diagnostics"][number];
+type Baseline = { format: 1; snapshot: Snapshot; compiler: CompilerResult };
+type TestRun = {
+  command: string[];
+  exitCode: number | null;
+  timedOut: boolean;
+  passed: boolean;
+  output: string;
+  outputClipped: boolean;
+};
+const testExtension = /\.(?:test|spec)\.[cm]?[jt]sx?$/i;
+
+export function testPolicy(root: string, files: string[]) {
+  if (files.length > 12) throw new Error("Choose up to 12 test files.");
+  return [...new Set(files)].map((file) => {
+    const resolved = testExtension.test(file) && resolveProjectFile(root, file);
+    if (!resolved) throw new Error("Invalid project-relative test file: " + file);
+    return relative(root, resolved).replaceAll("\\", "/");
+  });
+}
+
+export function relatedTests(index: IndexState, files: string[], approved: string[]) {
+  const candidates = new Set([
+    ...approved,
+    ...[...index.project.sources.keys()].filter((file) => testExtension.test(file)),
+  ]);
+  const affected = new Set(files);
+  for (const file of files) {
+    for (const { id } of traceRelations(index.graph.local, fileId(file), "in", 5)) affected.add(id.slice(5));
+  }
+  return [...candidates].map((file) => {
+    const path = resolveProjectFile(index.project.root, file);
+    const dependencies = new Set<string>();
+    if (path) {
+      const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
+      for (const statement of source.statements) {
+        if (!ts.isImportDeclaration(statement) || !ts.isStringLiteralLike(statement.moduleSpecifier)) continue;
+        const specifier = statement.moduleSpecifier.text;
+        const target = ts.resolveModuleName(specifier, path, index.project.program.getCompilerOptions(), ts.sys).resolvedModule;
+        const projectFile = target && index.project.sourcePath(target.resolvedFileName);
+        if (projectFile) dependencies.add(projectFile);
+      }
+    }
+    const evidence = [...dependencies].filter((dependency) => affected.has(dependency));
+    if (affected.has(file)) evidence.unshift(file);
+    return { file, approved: approved.includes(file), related: evidence.length > 0, evidence };
+  }).sort((a, b) => Number(b.related) - Number(a.related) || a.file.localeCompare(b.file));
+}
+
+const diagnosticKey = (entry: Diagnostic) => JSON.stringify([entry.location?.file, entry.code, entry.category, entry.message]);
+
+function compareDiagnostics(before: Diagnostic[], after: Diagnostic[]) {
+  const previous = new Map<string, Diagnostic[]>();
+  for (const diagnostic of before) {
+    const key = diagnosticKey(diagnostic);
+    const entries = previous.get(key) ?? [];
+    entries.push(diagnostic);
+    previous.set(key, entries);
+  }
+  const introduced: Diagnostic[] = [];
+  const existing: Diagnostic[] = [];
+  for (const diagnostic of after) {
+    const matches = previous.get(diagnosticKey(diagnostic));
+    if (matches?.length) {
+      matches.pop();
+      existing.push(diagnostic);
+    } else introduced.push(diagnostic);
+  }
+  return { introduced, existing, resolved: [...previous.values()].flat() };
+}
+
+async function runApprovedTests(root: string, files: string[]): Promise<TestRun> {
+  const paths = files.map((file) => {
+    const path = resolveProjectFile(root, file);
+    if (!path) throw new Error("Approved test file disappeared: " + file);
+    return path;
+  });
+  const command = [process.execPath, "--test", ...files];
+  const timeoutMs = 90_000;
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, ["--test", ...paths], {
+      cwd: root, env, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+    });
+    let output = "";
+    let outputClipped = false;
+    let timedOut = false;
+    const append = (chunk: string) => {
+      outputClipped ||= output.length + chunk.length > 28_000;
+      output = (output + chunk).slice(-28_000);
+    };
+    child.stdout.setEncoding("utf8").on("data", append);
+    child.stderr.setEncoding("utf8").on("data", append);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill();
+      child.stdout.destroy();
+      child.stderr.destroy();
+    }, timeoutMs);
+    child.on("error", (error) => append(error.message + "\n"));
+    child.once("close", (exitCode) => {
+      clearTimeout(timer);
+      resolve({ command, exitCode, timedOut, passed: exitCode === 0 && !timedOut, output, outputClipped });
+    });
+  });
+}
+
+export function baseline(root: string) {
+  const saved = readState<Baseline>(root, "baseline.json");
+  if (saved && (saved.format !== 1 || !saved.snapshot?.files || !Array.isArray(saved.compiler?.diagnostics))) {
+    throw new Error("CodeMind cannot read this baseline format.");
+  }
+  return saved;
+}
+
+export function captureBaseline(workspace: Workspace) {
+  const current = workspace.refresh();
+  const saved: Baseline = {
+    format: 1,
+    snapshot: { ...current.snapshot, capturedAt: new Date().toISOString() },
+    compiler: checkProject(current.project, Infinity),
+  };
+  saveState(workspace.root, "baseline.json", saved);
+  return { capturedAt: saved.snapshot.capturedAt, files: Object.keys(saved.snapshot.files).length, errors: saved.compiler.errorCount };
+}
+
+export function snapshotDiff(before: Snapshot, after: Snapshot, file: string, former?: string) {
+  const oldText = Object.hasOwn(before.files, former ?? file) ? before.files[former ?? file].text : "";
+  const newText = Object.hasOwn(after.files, file) ? after.files[file].text : "";
+  const oldLines = oldText.split(/\r?\n/);
+  const newLines = newText.split(/\r?\n/);
+  let first = 0;
+  while (first < oldLines.length && first < newLines.length && oldLines[first] === newLines[first]) first += 1;
+  let last = 0;
+  while (last < oldLines.length - first && last < newLines.length - first &&
+    oldLines[oldLines.length - 1 - last] === newLines[newLines.length - 1 - last]) last += 1;
+  const start = Math.max(0, first - 3);
+  const oldEnd = Math.min(oldLines.length, oldLines.length - last + 3);
+  const newEnd = Math.min(newLines.length, newLines.length - last + 3);
+  const clip = (lines: string[], end: number) => lines.slice(start, Math.min(end, start + 100)).map((line) => line.slice(0, 400));
+  return {
+    startLine: start + 1, before: clip(oldLines, oldEnd), after: clip(newLines, newEnd),
+    changedFrom: first + 1,
+    oldChangedTo: oldLines.length - last,
+    newChangedTo: newLines.length - last,
+    clipped: oldEnd - start > 100 || newEnd - start > 100,
+  };
+}
+
+export async function verify(workspace: Workspace, approved: string[], runTests: boolean) {
+  const saved = baseline(workspace.root);
+  if (!saved) throw new Error("Save a baseline before comparing changes.");
+  if (runTests && !approved.length) throw new Error("Launch with approved --test files to run tests.");
+  const current = workspace.refresh();
+  const revision = workspace.status.revision;
+  const changes = compareSnapshots(saved.snapshot, current.snapshot);
+  const check = checkProject(current.project, Infinity);
+  const diagnostics = compareDiagnostics(saved.compiler.diagnostics, check.diagnostics);
+  const touched = new Set(changes.files.flatMap(({ path, from }) => from ? [path, from] : [path]));
+  const affected = new Map<string, string[]>();
+  const edges = [...saved.snapshot.relations, ...current.graph.local].filter(({ from, to }) => from.startsWith("file:") && to.startsWith("file:"));
+  for (const file of touched) {
+    for (const { id, chain } of traceRelations(edges, fileId(file), "in", 4)) {
+      const dependent = id.slice(5);
+      if (!touched.has(dependent) && !affected.has(dependent)) affected.set(dependent, chain.map(({ file }) => file).concat(file));
+    }
+  }
+  const related = relatedTests(current, [...touched], approved);
+  const tests = runTests ? await runApprovedTests(workspace.root, approved) : null;
+  let currentResult = true;
+  try {
+    workspace.refresh();
+    currentResult = workspace.status.revision === revision;
+  } catch {
+    currentResult = false;
+  }
+  const needsFix = [...new Set(diagnostics.introduced.flatMap(({ category, location }) => category === "error" && location ? [location.file] : []))];
+  const report = {
+    at: new Date().toISOString(), baselineAt: saved.snapshot.capturedAt, revision, current: currentResult,
+    fingerprint: current.snapshot.fingerprint, changes: compactChanges(changes),
+    compiler: { ...check, diagnostics: check.diagnostics.slice(0, 40) },
+    diagnostics: Object.fromEntries(Object.entries(diagnostics).map(([kind, entries]) => [kind, { total: entries.length, items: entries.slice(0, 40) }])),
+    needsFix,
+    typecheckCleanChanges: [...touched].filter((file) => current.snapshot.files[file] && !needsFix.includes(file)),
+    review: [...affected].slice(0, 40).map(([file, chain]) => ({ file, chain })),
+    relatedTests: related.slice(0, 40), tests,
+    unverified: [
+      "Runtime behavior outside executed tests",
+      "Dynamic dependencies and paths outside the indexed tsconfig",
+      ...(tests ? [] : ["Project tests were not run"]),
+      ...(currentResult ? [] : ["Files changed during verification"]),
+    ],
+  };
+  saveState(workspace.root, "validation.json", report);
+  return report;
+}

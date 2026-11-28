@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { closeSync, openSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { appendFile, cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cases, grade } from "./cases.mjs";
@@ -124,6 +124,7 @@ const starter = join(runDirectory, "starter");
 async function prepareCheckout(workspace) {
   await cp(fixture, workspace, { recursive: true });
   git(["init", "--quiet", "-b", "benchmark"], workspace);
+  await appendFile(join(workspace, ".git", "info", "exclude"), "\n.codemind/\n");
   git(["add", "--all"], workspace);
   git(["-c", "user.name=CodeMind Benchmark", "-c", "user.email=benchmark@example.invalid",
     "commit", "--quiet", "--no-gpg-sign", "-m", "Benchmark starter"], workspace);

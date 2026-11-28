@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>CodeMind</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="mark" aria-hidden="true">✳</span> CodeMind</div>
+    <div class="project-label"><span class="muted">Workspace</span><span aria-hidden="true">/</span><strong id="project-name">불러오는 중</strong></div>
+    <div class="top-status"><span class="chip branch" id="branch"></span><span class="chip index" id="index-status" role="status">분석 중</span></div>
+  </header>
+  <aside class="sidebar">
+    <nav aria-label="워크스페이스">
+      <button type="button" data-view="overview"><span aria-hidden="true">◫</span> Overview</button>
+      <button type="button" data-view="map" aria-current="page"><span aria-hidden="true">✳</span> Code Map</button>
+      <button type="button" data-view="impact"><span aria-hidden="true">⤳</span> Impact Analysis</button>
+      <button type="button" data-view="live"><span aria-hidden="true">◷</span> Live Changes</button>
+      <button type="button" data-view="verify"><span aria-hidden="true">◇</span> Change Guardian</button>
+      <button type="button" data-view="agents"><span aria-hidden="true">⇄</span> Agent Bridge</button>
+    </nav>
+    <div class="sidebar-foot"><span class="light" aria-hidden="true"></span><span id="watch-state">로컬 워크스페이스</span></div>
+  </aside>
+  <main>
+    <div id="notice" class="notice" role="status" hidden></div>
+    <div id="view"><p class="empty">TypeScript 프로젝트를 분석하고 있습니다.</p></div>
+  </main>
+</body>
+</html>

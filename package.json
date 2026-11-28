@@ -1,13 +1,21 @@
 {
   "name": "codemind-mvp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/codemind.test.mjs",
-    "bench": "node bench/run.mjs"
+    "test": "node --test test/codemind.test.mjs test/phase2.test.mjs",
+    "bench": "node bench/run.mjs",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/dashboard.js",
+    "ui": "node src/dashboard.ts",
+    "test:ui": "node --test test/dashboard.test.mjs",
+    "bench:analysis": "node bench/analysis.mjs",
+    "codex:self": "node scripts/codex-self.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",
@@ -16,6 +24,7 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.4.0",
-    "@types/node": "24.19.4"
+    "@types/node": "24.19.4",
+    "playwright-core": "1.65.1"
   }
 }

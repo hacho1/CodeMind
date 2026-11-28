@@ -44,13 +44,13 @@ test("ambiguous, missing and out-of-project declarations are rejected", () => {
   }), /No declaration/);
 });
 
-test("the two read-only tools work over a real stdio connection and re-read edits", async (t) => {
+test("the original read-only tools work over a real stdio connection and re-read edits", async (t) => {
   const workspace = copyFixture(t);
   const client = new Client({ name: "codemind-test", version: "1.0.0" });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [server, workspace] }));
   try {
     const { tools } = await client.listTools();
-    assert.deepEqual(tools.map(({ name }) => name), ["analyze_change_impact", "validate_changes"]);
+    assert.ok(["analyze_change_impact", "validate_changes"].every((name) => tools.some((tool) => tool.name === name)));
     assert.ok(tools.every(({ annotations }) => annotations.readOnlyHint));
     const impact = await client.callTool({
       name: "analyze_change_impact", arguments: { symbol: "jobStatus", file: "src/policy/job-status.ts" },

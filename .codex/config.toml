@@ -1,0 +1,5 @@
+[mcp_servers.codemind]
+command = "node"
+args = ["src/server.ts", "."]
+cwd = "."
+startup_timeout_sec = 30
