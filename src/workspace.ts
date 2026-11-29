@@ -1,25 +1,35 @@
 import { readFileSync, watch, type FSWatcher } from "node:fs";
 import { join, resolve } from "node:path";
 import { ignoredPath, openProject, resolveProjectFile, type Project } from "./project.ts";
-import { buildGraph, contentHash, type CodeGraph, type Relation, type SymbolNode } from "./relations.ts";
+import { contentHash, safeBodyEdit, type CodeGraph, type Relation, type SymbolNode } from "./relations.ts";
+import { readIndex, writeIndex } from "./index-cache.ts";
+import { typeScriptAnalyzer } from "./analyzer.ts";
 
 type FileState = { hash: string; text: string };
 export type Snapshot = {
   capturedAt: string;
   fingerprint: string;
   branch: string | null;
+  commit?: string | null;
   files: Record<string, FileState>;
   symbols: SymbolNode[];
   relations: Relation[];
+  external?: CodeGraph["external"];
 };
 export type IndexState = { snapshot: Snapshot; project: Project; graph: CodeGraph };
 export type IndexStatus = {
-  state: "indexing" | "stale" | "ready" | "error";
+  state: "indexing" | "stale" | "ready" | "error" | "paused";
+  stage?: "discovery" | "compiler" | "relations" | "save";
+  update?: "full" | "partial" | "unchanged";
   revision: number;
   indexedAt?: string;
   branch?: string | null;
+  commit?: string | null;
   error?: string;
   watching: boolean;
+  metrics?: { mode: "full" | "incremental" | "cache"; cache: "missing" | "hit" | "invalidated" | "disabled" | "written" | "unsaved";
+    durationMs: number; bytes: number; indexedFiles: number; excludedFiles: number; reanalyzedFiles: number;
+    configs: number; packages: number; symbols: number; relations: number; rssMiB: number };
 };
 type FileChange = { path: string; kind: "added" | "modified" | "deleted" | "renamed"; from?: string };
 export type ChangeBatch = {
@@ -33,29 +43,50 @@ export type ChangeBatch = {
   changes: ReturnType<typeof compareSnapshots>;
 };
 
-function currentBranch(root: string) {
-  const git = join(root, ".git");
+function currentGit(root: string) {
+  let git = join(root, ".git");
+  const empty = { branch: null, commit: null };
   try {
     let head: string;
     try {
       head = readFileSync(join(git, "HEAD"), "utf8").trim();
     } catch {
       const gitdir = readFileSync(git, "utf8").trim().match(/^gitdir:\s*(.+)$/i)?.[1];
-      if (!gitdir) return null;
-      head = readFileSync(join(resolve(root, gitdir), "HEAD"), "utf8").trim();
+      if (!gitdir) return empty;
+      git = resolve(root, gitdir);
+      head = readFileSync(join(git, "HEAD"), "utf8").trim();
     }
-    if (head.startsWith("ref: ")) return head.slice(5).replace(/^refs\/heads\//, "");
-    return /^[0-9a-f]{40,64}$/i.test(head) ? "detached " + head.slice(0, 12) : null;
+    const sha = (text: string) => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(text) ? text : null;
+    const detached = sha(head);
+    if (detached) return { branch: "detached " + detached.slice(0, 12), commit: detached };
+    const ref = head.match(/^ref: (refs\/[^\r\n]+)$/)?.[1];
+    if (!ref || /[\p{C}\\:*?"<>|]/u.test(ref) || ref.split("/").some((part) => part === ".." || part === "." || !part)) return empty;
+    let common = git;
+    try { common = resolve(git, readFileSync(join(git, "commondir"), "utf8").trim()); } catch { /* A normal checkout has no commondir. */ }
+    let commit: string | null = null;
+    try { commit = sha(readFileSync(join(common, ref), "utf8").trim()); }
+    catch {
+      try {
+        const match = readFileSync(join(common, "packed-refs"), "utf8").split(/\r?\n/).find((line) => line.endsWith(" " + ref));
+        commit = sha(match?.split(" ")[0] ?? "");
+      } catch { /* An unborn branch has no commit. */ }
+    }
+    return { branch: ref.replace(/^refs\/heads\//, ""), commit };
   } catch {
-    return null;
+    return empty;
   }
 }
 
 function currentFiles(project: Project, previous?: IndexState) {
   const files = Object.fromEntries(
-    [...project.sources].map(([path, source]) => [path, previous?.project.sources.get(path) === source ? previous.snapshot.files[path] : { text: source.text, hash: contentHash(source.text) }]),
+    project.sourceNames.map((path) => {
+      const text = project.read(path);
+      if (text === undefined) throw new Error("A project source changed while the index was being read.");
+      const earlier = previous?.snapshot.files[path];
+      return [path, earlier?.text === text ? earlier : { text, hash: contentHash(text) }];
+    }),
   );
-  for (const config of ["tsconfig.json", "package.json"]) {
+  for (const config of new Set([...project.layout.settings, "codemind.rules.json"])) {
     const path = resolveProjectFile(project.root, config);
     if (!path) continue;
     const text = readFileSync(path, "utf8");
@@ -64,7 +95,8 @@ function currentFiles(project: Project, previous?: IndexState) {
   return files;
 }
 
-const edgeKey = ({ from, to, kind }: Relation) => JSON.stringify([from, to, kind]);
+const edgeKey = ({ from, to, kind, use, typeOnly }: Relation & { typeOnly?: boolean }) =>
+  JSON.stringify([from, to, kind, use ?? null, typeOnly ?? false]);
 
 export function compareSnapshots(before: Snapshot, after: Snapshot) {
   const files: FileChange[] = [];
@@ -137,10 +169,13 @@ export class Workspace {
   #poll?: NodeJS.Timeout;
   #debounce?: NodeJS.Timeout;
   #forceResolution = false;
+  readonly #options: { cache?: boolean; cancelled?: () => boolean };
   readonly changes: ChangeBatch[] = [];
 
-  constructor(directory: string, notify: (status: IndexStatus) => void = () => {}) {
-    this.#session = openProject(directory);
+  constructor(directory: string, notify: (status: IndexStatus) => void = () => {},
+    options: { cache?: boolean; cancelled?: () => boolean } = {}) {
+    this.#options = options;
+    this.#session = typeScriptAnalyzer.discoverAndOpen(directory, this.#checkpoint);
     this.root = this.#session.root;
     this.#notify = notify;
   }
@@ -153,29 +188,57 @@ export class Workspace {
     this.#notify(this.#status);
   }
 
+  #checkpoint = () => {
+    if (this.#options.cancelled?.()) throw new AnalysisPaused();
+  };
+
   refresh() {
+    const start = performance.now();
     try {
-      const project = this.#session.refresh(this.#forceResolution);
-      this.#forceResolution = false;
-      const branch = currentBranch(this.root);
+      this.#checkpoint();
       const previous = this.#current;
+      const { branch, commit } = currentGit(this.root);
+      const saved = !previous && this.#options.cache !== false ? readIndex(this.root) : undefined;
+      const cacheCandidate = saved?.state === "found" && saved.stored.branch === branch && saved.stored.commit === commit ? saved : undefined;
+      const force = this.#forceResolution || !!previous && previous.snapshot.branch !== branch;
+      const project = this.#session.refresh(force, cacheCandidate?.stored.manifest, (stage) => {
+        if (stage !== "discovery" || !previous || this.#status.state !== "ready") this.#update({ state: "indexing", stage,
+          update: stage === "compiler" || !previous ? "full" : "partial" });
+      });
+      this.#forceResolution = false;
       const files = currentFiles(project, previous);
       const parts = Object.entries(files).map(([path, state]) => [path, state.hash]).sort(([a], [b]) => a.localeCompare(b));
-      const fingerprint = contentHash(JSON.stringify([branch, parts]));
+      const fingerprint = contentHash(JSON.stringify([branch, commit, project.signal, parts]));
       if (previous?.project === project && previous.snapshot.fingerprint === fingerprint) {
-        if (this.#status.state !== "ready") this.#update({ state: "ready", error: undefined });
+        if (this.#status.state !== "ready") this.#update({ state: "ready", stage: undefined, update: "unchanged", error: undefined });
         return previous;
       }
-      const graph = previous?.project === project ? previous.graph : buildGraph(project);
+      const changed = new Set(project.sourceNames.filter((file) => previous?.snapshot.files[file]?.hash !== files[file]?.hash));
+      const incremental = previous && project.update === "source-edit" && project.sourceNames.length === previous.project.sourceNames.length &&
+        changed.size > 0 && [...changed].every((file) => {
+          const old = previous.snapshot.files[file];
+          return !!old && safeBodyEdit(file, old.text, files[file].text);
+        });
+      const cacheHit = !previous && project.update === "cache" && !!cacheCandidate;
+      const sameGraph = previous?.project === project;
+      if (!sameGraph && !cacheHit) this.#update({ state: "indexing", stage: "relations", update: incremental ? "partial" : "full" });
+      const graph = sameGraph ? previous.graph : cacheHit ? cacheCandidate.graph :
+        typeScriptAnalyzer.graph(project, incremental ? previous?.graph : undefined, changed, this.#checkpoint);
+      this.#checkpoint();
       const snapshot: Snapshot = {
-        capturedAt: new Date().toISOString(), fingerprint, branch, files,
-        symbols: graph.symbols, relations: graph.relations,
+        capturedAt: new Date().toISOString(), fingerprint, branch, commit, files,
+        symbols: graph.symbols, relations: graph.relations, external: graph.external,
       };
       const revision = this.#status.revision + 1;
+      let bytes = cacheHit ? cacheCandidate.bytes : 0;
+      if (this.#options.cache !== false && !cacheHit) {
+        this.#update({ state: "indexing", stage: "save" });
+        bytes = writeIndex(this.root, project.manifest, graph, branch, commit);
+      }
       this.#current = { snapshot, project, graph };
       if (previous) {
         const details = compareSnapshots(previous.snapshot, snapshot);
-        if (details.files.length || details.branchChanged) {
+        if (details.files.length || details.branchChanged || details.relations.added.length || details.relations.removed.length) {
           this.changes.push({
             at: snapshot.capturedAt, revision, author: "unknown", previousBranch: previous.snapshot.branch,
             branch, before: previous.snapshot, after: snapshot, changes: details,
@@ -183,9 +246,25 @@ export class Workspace {
           if (this.changes.length > 12) this.changes.shift();
         }
       }
-      this.#update({ state: "ready", revision, indexedAt: snapshot.capturedAt, branch, error: undefined });
+      const found = new Set(project.sourceNames);
+      const metrics: NonNullable<IndexStatus["metrics"]> = {
+        mode: cacheHit ? "cache" : incremental || sameGraph ? "incremental" : "full",
+        cache: cacheHit ? "hit" : this.#options.cache === false ? "disabled" : !bytes ? "unsaved" :
+          saved?.state === "found" || saved?.state === "rejected" ? "invalidated" : "written",
+        durationMs: Math.round(performance.now() - start), bytes, indexedFiles: found.size,
+        excludedFiles: project.layout.inventory.filter((file) => !found.has(file)).length,
+        reanalyzedFiles: cacheHit || sameGraph ? 0 : incremental ? changed.size : found.size,
+        configs: project.layout.configs.length, packages: project.layout.packages.length,
+        symbols: graph.symbols.length, relations: graph.relations.length, rssMiB: Math.round(process.memoryUsage.rss() / 1048576),
+      };
+      this.#update({ state: "ready", stage: undefined, update: incremental || sameGraph ? "partial" : "unchanged",
+        revision, indexedAt: cacheHit ? cacheCandidate.stored.at : snapshot.capturedAt, branch, commit, metrics, error: undefined });
       return this.#current;
     } catch (error) {
+      if (error instanceof AnalysisPaused) {
+        if (this.#status.state !== "paused") this.#update({ state: "paused", stage: undefined, error: undefined });
+        throw error;
+      }
       const message = error instanceof Error ? error.message : String(error);
       if (this.#status.state !== "error" || this.#status.error !== message) this.#update({ state: "error", error: message });
       throw error;
@@ -200,8 +279,8 @@ export class Workspace {
     if (this.#poll) return;
     try {
       this.#watcher = watch(this.root, { recursive: true, persistent: false }, (_event, name) => {
-        if (name && (ignoredPath(name) || !/\.(?:tsx?|[cm]ts|json)$/i.test(name))) return;
-        if (!name || name.endsWith("package.json")) this.#forceResolution = true;
+        if (name && (ignoredPath(name) || !/\.(?:[cm]?[jt]sx?|json|ya?ml|lock)$/i.test(name))) return;
+        if (!name || /(?:package\.json|[-.]lock\.)$/i.test(name)) this.#forceResolution = true;
         if (this.#status.state === "ready") this.#update({ state: "stale" });
         clearTimeout(this.#debounce);
         this.#debounce = setTimeout(() => {
@@ -218,16 +297,24 @@ export class Workspace {
     } catch {
       this.#update({ watching: false });
     }
-    this.#poll = setInterval(() => {
-      if (!this.#debounce) this.#reconcile();
-    }, 1500);
-    this.#poll.unref();
+    const schedule = () => {
+      this.#poll = setTimeout(() => {
+        if (!this.#debounce) this.#reconcile();
+        schedule();
+      }, 1500);
+      this.#poll.unref();
+    };
+    schedule();
   }
 
   close() {
     this.#watcher?.close();
     clearTimeout(this.#debounce);
-    clearInterval(this.#poll);
+    clearTimeout(this.#poll);
     this.#session.close();
   }
+}
+
+class AnalysisPaused extends Error {
+  constructor() { super("The index update is paused."); }
 }

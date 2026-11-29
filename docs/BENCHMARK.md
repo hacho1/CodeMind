@@ -59,3 +59,7 @@ npm.cmd run bench -- 'D:/tools/codex.exe' retry-delay
 ```
 
 최종 TypeScript 검사와 빌드, 분석·MCP·감시·Guardian 테스트 11개, 실제 헤드리스 브라우저 테스트 1개가 통과했다. 분석 보고서, 개별 패치, Codex JSONL은 실행 시 로컬 `.codemind-bench/`에 생성된다.
+
+## 후속 버전
+
+0.3의 72파일 영향 분석과 Codex 비교 기록, 0.4의 같은 정답 기준 재실행 및 대규모 인덱스 측정 기록을 확인할 수 있다. [0.3 검증 결과](0.3_VALIDATION.md) · [0.4 성능·정확도 결과](PERFORMANCE.md)

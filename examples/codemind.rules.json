@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "layers": [
+    { "id": "ui", "name": "UI / Frontend", "paths": ["src/ui/**"] },
+    { "id": "service", "name": "Service / Business Logic", "paths": ["src/service/**"] },
+    { "id": "data", "name": "Data / Repository", "paths": ["src/data/**"] }
+  ],
+  "rules": [
+    {
+      "id": "ui-uses-service",
+      "name": "UI 모듈은 서비스 경유",
+      "kind": "dependency",
+      "from": ["src/ui/**"],
+      "deny": ["src/data/**"],
+      "severity": "error"
+    },
+    {
+      "id": "production-ignores-tests",
+      "name": "서비스에서 테스트 전용 코드 제외",
+      "kind": "dependency",
+      "from": ["src/service/**"],
+      "deny": ["test/**", "**/*.test.ts"],
+      "severity": "error"
+    },
+    {
+      "id": "no-static-cycles",
+      "name": "정적 모듈 순환 확인",
+      "kind": "cycle",
+      "scope": ["src/**"],
+      "severity": "warning"
+    },
+    {
+      "id": "protect-migrations",
+      "name": "기존 데이터 마이그레이션 보호",
+      "kind": "protected",
+      "paths": ["src/data/migrations/**"],
+      "severity": "warning"
+    }
+  ]
+}

@@ -1,15 +1,18 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { relative } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import ts from "typescript";
 import { checkProject, resolveProjectFile } from "./project.ts";
-import { contentHash, fileId, traceRelations } from "./relations.ts";
+import { contentHash, endpoints, fileId, traceRelations } from "./relations.ts";
+import { inspectArchitecture } from "./architecture.ts";
+import { changesSince, gitContext, type GitContext } from "./git-context.ts";
+import { containsSecret } from "./redaction.ts";
 import { readState, saveState } from "./state.ts";
 import { compactChanges, compareSnapshots, type IndexState, type Snapshot, type Workspace } from "./workspace.ts";
 
 type CompilerResult = ReturnType<typeof checkProject>;
 type Diagnostic = CompilerResult["diagnostics"][number];
-type Baseline = { format: 1; snapshot: Snapshot; compiler: CompilerResult };
+type Baseline = { format: 1; snapshot: Snapshot; compiler: CompilerResult; git?: GitContext };
 type TestRun = {
   command: string[];
   exitCode: number | null;
@@ -33,22 +36,23 @@ export function testPolicy(root: string, files: string[]) {
 export function relatedTests(index: IndexState, files: string[], approved: string[]) {
   const candidates = new Set([
     ...approved,
-    ...[...index.project.sources.keys()].filter((file) => testExtension.test(file)),
+    ...index.project.sourceNames.filter((file) => testExtension.test(file)),
   ]);
   const affected = new Set(files);
   for (const file of files) {
     for (const { id } of traceRelations(index.graph.local, fileId(file), "in", 5)) affected.add(id.slice(5));
   }
+  const bySource = endpoints(index.graph.local).out;
   return [...candidates].map((file) => {
-    const path = resolveProjectFile(index.project.root, file);
-    const dependencies = new Set<string>();
+    const dependencies = new Set((bySource.get(fileId(file)) ?? []).map(({ to }) => to.slice(5)));
+    const path = approved.includes(file) && index.project.read(file) === undefined ? resolveProjectFile(index.project.root, file) : undefined;
     if (path) {
       const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
       for (const statement of source.statements) {
         if (!ts.isImportDeclaration(statement) || !ts.isStringLiteralLike(statement.moduleSpecifier)) continue;
         const specifier = statement.moduleSpecifier.text;
-        const target = ts.resolveModuleName(specifier, path, index.project.program.getCompilerOptions(), ts.sys).resolvedModule;
-        const projectFile = target && index.project.sourcePath(target.resolvedFileName);
+        const candidate = specifier.startsWith(".") ? resolve(dirname(path), specifier) : undefined;
+        const projectFile = candidate && index.project.sourcePath(candidate);
         if (projectFile) dependencies.add(projectFile);
       }
     }
@@ -113,7 +117,8 @@ async function runApprovedTests(root: string, files: string[]): Promise<TestRun>
     child.on("error", (error) => append(error.message + "\n"));
     child.once("close", (exitCode) => {
       clearTimeout(timer);
-      resolve({ command, exitCode, timedOut, passed: exitCode === 0 && !timedOut, output, outputClipped, fingerprints });
+      const sanitized = output.split(/\r?\n/).map((line) => containsSecret(line) ? "[credential omitted]" : line).join("\n");
+      resolve({ command, exitCode, timedOut, passed: exitCode === 0 && !timedOut, output: sanitized, outputClipped, fingerprints });
     });
   });
 }
@@ -140,9 +145,15 @@ export function captureBaseline(workspace: Workspace) {
     format: 1,
     snapshot: { ...current.snapshot, capturedAt: new Date().toISOString() },
     compiler: checkProject(current.project, Infinity),
+    git: gitContext(current),
   };
   saveState(workspace.root, "baseline.json", saved);
   return { capturedAt: saved.snapshot.capturedAt, files: Object.keys(saved.snapshot.files).length, errors: saved.compiler.errorCount };
+}
+
+export function reviewedPaths(index: IndexState, saved?: Baseline, files: string[] = [], now = gitContext(index)) {
+  const changes = saved?.git ? changesSince(index, saved.git, now).files : now.files;
+  return [...new Set([...files, ...changes.flatMap(({ path, former }) => former ? [path, former] : [path])])];
 }
 
 export function snapshotDiff(before: Snapshot, after: Snapshot, file: string, former?: string) {
@@ -187,6 +198,7 @@ export async function verify(workspace: Workspace, approved: string[], runTests:
     }
   }
   const related = relatedTests(current, [...touched], approved);
+  const policy = inspectArchitecture(current, saved.snapshot, reviewedPaths(current, saved, [...touched]));
   const tests = runTests ? await runApprovedTests(workspace.root, approved) : null;
   let currentResult = true;
   try {
@@ -205,10 +217,16 @@ export async function verify(workspace: Workspace, approved: string[], runTests:
     typecheckCleanChanges: [...touched].filter((file) => current.snapshot.files[file] && !needsFix.includes(file)),
     review: [...affected].slice(0, 40).map(([file, chain]) => ({ file, chain })),
     relatedTests: related.slice(0, 40), tests,
+    architecture: {
+      state: policy.settings.state, policyChanged: policy.policyChanged, total: policy.violations.length,
+      added: { total: policy.added.length, items: policy.added.slice(0, 40) },
+      resolved: { total: policy.resolved.length, items: policy.resolved.slice(0, 40) },
+    },
     unverified: [
       "Runtime behavior outside executed tests",
       "Dynamic dependencies and paths outside the indexed tsconfig",
       ...(tests ? [] : ["Project tests were not run"]),
+      ...(policy.settings.state === "invalid" ? ["Architecture rules failed validation"] : []),
       ...(currentResult ? [] : ["Files changed during verification"]),
     ],
   };

@@ -21,6 +21,11 @@ test("built dashboard renders graph, live diff, Guardian, Memory, Tasks, Handoff
     "src/core.ts": "export const compute = (input: number) => input * 2;",
     "src/view.ts": 'import { compute } from "./core.ts"; export const display = () => compute(2);',
     "test/view.test.mjs": 'import assert from "node:assert/strict"; import { display } from "../src/view.ts"; assert.equal(display(), 4);',
+    "codemind.rules.json": JSON.stringify({ version: 1, layers: [
+      { id: "ui", name: "UI / Frontend", paths: ["src/view.ts"] },
+      { id: "service", name: "Service / Business Logic", paths: ["src/core.ts"] },
+      { id: "data", name: "Data / Repository", paths: ["src/data/**"] },
+    ], rules: [{ id: "ui-to-data", name: "UI must use the service", kind: "dependency", from: ["src/view.ts"], deny: ["src/data/**"], severity: "error" }] }),
   });
   const launch = fileURLToPath(new URL("../dist/dashboard.js", import.meta.url));
   let child;
@@ -126,6 +131,28 @@ test("built dashboard renders graph, live diff, Guardian, Memory, Tasks, Handoff
     await claude.getByRole("button", { name: "이 변경 적용", exact: true }).click();
     await claude.getByText("프로젝트 등록됨", { exact: true }).waitFor();
     assert.ok(existsSync(root + "/.mcp.json"));
+
+    writeSource(root, "src/data/store.ts", "export const stock = 3;");
+    writeSource(root, "src/core.ts", 'import { stock } from "./data/store.ts"; export const compute = (input: number) => input * stock;');
+    writeSource(root, "src/view.ts", 'import { compute } from "./core.ts"; import { stock } from "./data/store.ts"; export const display = () => compute(2) + stock;');
+    await page.getByRole("button", { name: "Architecture Guardian", exact: true }).click();
+    await page.getByRole("heading", { name: "계층 간 의존성", exact: true }).waitFor();
+    await page.getByRole("button", { name: "새 위반 1", exact: true }).click();
+    await page.locator(".issue").getByText(/src\/view\.ts:1:/).waitFor();
+    if (process.env.CODEMIND_ARCHITECTURE_SCREENSHOT) {
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+      await page.screenshot({ path: process.env.CODEMIND_ARCHITECTURE_SCREENSHOT, fullPage: true, animations: "disabled" });
+    }
+    await page.getByRole("button", { name: "근거 코드 보기", exact: true }).click();
+    await page.locator(".inspector .code .active").getByText(/data\/store/).waitFor();
+    await page.getByRole("button", { name: "Change Inspector", exact: true }).click();
+    await page.getByRole("heading", { name: "아키텍처 검토 1", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Performance", exact: true }).click();
+    await page.getByText("저장 인덱스", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "분석 일시 중지", exact: true }).click();
+    await page.getByText("일시 중지", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "분석 재개", exact: true }).click();
+    await page.getByText("인덱스 최신", { exact: true }).waitFor();
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("button", { name: "Code Map", exact: true }).click();

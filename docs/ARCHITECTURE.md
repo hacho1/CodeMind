@@ -4,12 +4,15 @@
 
 ```mermaid
 flowchart LR
-  P["TypeScript 프로젝트"] --> T["Compiler API / Language Service"]
+  P["프로젝트 설정 및 참조"] --> T["구성별 Compiler API / Language Service"]
   T --> G["심볼과 관계 그래프"]
   G --> W["Workspace 인덱스"]
   W --> M["STDIO MCP"]
   W --> U["분석 Worker와 로컬 대시보드"]
   W --> V["Change Guardian"]
+  W --> A["Architecture Guardian"]
+  A --> V
+  W --> I["로컬 영구 인덱스"]
   W --> C["컨텍스트 선별과 Git 근거"]
   M --> C
   U --> C
@@ -21,15 +24,16 @@ flowchart LR
   R --> U
 ```
 
-- `src/project.ts`가 TypeScript 설정과 버전별 소스 스냅샷을 관리한다. 내용에 변화가 없으면 기존 프로그램과 AST를 재사용하고, 파일 목록이나 해석 설정의 변화는 Language Service를 다시 초기화한다.
+- `src/project-discovery.ts`가 루트 설정, Project References와 npm·pnpm 워크스페이스를 찾는다. `src/compiler.ts`가 구성별 Language Service와 각 파일의 기본 해석 범위를 관리한다. 같은 파일을 여러 구성이 읽을 때 직접 포함한 구성과 더 구체적인 디렉터리를 우선한다.
 - `src/relations.ts`가 컴파일러로 해석된 선언, 호출, 참조, 상속, 구현, 모듈 관계를 기록한다. 호출 출발점은 해당 코드의 선언된 함수나 메서드이며, 파일과 열을 근거로 제공한다. 서로 연결되는 정적 모듈들의 집합을 순환으로 표시한다.
 - `src/impact.ts`가 Language Service의 참조 검색으로 별칭을 따라간다. `src/queries.ts`는 조회 범위와 페이지 크기를 적용하고 정적 그래프 탐색 경로를 반환한다.
-- `src/workspace.ts`는 감시 이벤트를 모아 처리한다. 파일 이벤트가 없는 경우에도 파일과 Git HEAD를 주기적으로 확인한다. 갱신 중이거나 설정을 읽지 못하면 이전 그래프와 현재 상태를 함께 표시한다.
+- `src/workspace.ts`는 파일 감시와 주기적인 확인을 합쳐 갱신한다. `src/index-cache.ts`는 분석 폴더와 컴파일러 버전에 묶인 체크섬 인덱스를 기록한다. 설치된 선언·해석 경로·설정과 Git 기준점을 검증한 뒤 저장된 그래프를 쓰며, 컴파일러 질의에 필요한 프로그램은 그때 생성한다.
 - `src/guardian.ts`가 기준점의 파일 해시, 심볼, 관계, 진단을 현재 값과 비교한다. 타입 진단은 위치 줄이 바뀌어도 같은 파일·코드·내용의 개수를 대조한다. 승인된 테스트는 명령 셸을 거치지 않고 대상 프로젝트에서 Node 테스트 러너로 실행한다.
 - `src/dashboard.ts`가 루프백 HTTP의 정적 화면과 API를 제공하고 `src/dashboard-worker.ts`에서 분석을 실행한다. 브라우저는 파일을 직접 열지 않고 API가 전달한 분석 결과와 지정된 소스 범위만 표시한다.
 - `src/server.ts`가 각 MCP 도구의 입출력 계약과 실제 호출을 연결한다. 대시보드와 MCP는 같은 분석 모듈을 사용하고 로컬 상태 파일을 공유한다. 각 프로세스의 인덱스와 변경 기록은 독립적으로 갱신된다.
 - `src/collaboration.ts`가 기억, 작업 및 인수인계의 기록과 출처를 관리한다. `src/git-context.ts`는 작업 시작 시 변경 목록과 현재 관측을 비교하고 이름이 바뀐 경로 및 Git 미병합 상태를 읽는다.
 - `src/context.ts`는 명시적으로 요청된 경로·심볼, 컴파일러 관계, 테스트, 규칙, 이전 기록과 Git을 조합한다. 항목마다 선택 근거와 위치를 포함한다. 이름 유사도는 규칙 기반이다.
+- `src/architecture.ts`는 사용자 규칙과 실제 모듈 간선·순환·보호 경로를 대조한다. `src/inspection.ts`는 기준점이나 최근 감시 배치와 현재 공개 선언, 관계, 테스트 근거를 비교한다.
 
 ## 기존 구현 점검
 
@@ -53,5 +57,9 @@ flowchart LR
 작업은 관측된 Git 변경, 등록된 대상, 완료·남은 단계와 변경 시점의 출처를 저장한다. 완료 요청은 현재 인덱스에서 대상 변경을 확인하고 실제 Guardian 타입 검사와 승인 테스트가 성공했을 때 완료된다. 승인 테스트 파일의 해시도 기록해 나중에 바뀌면 검증 근거를 이전 상태로 표시한다. 사용자가 테스트 유형의 기억에 같은 결과를 첨부할 수 있다.
 
 인덱스의 파일 해시와 Git 기준점이 바뀌면 작업 기록 및 기억에서 확인이 필요한 상태를 반환한다. 선언한 파일·심볼 중첩, 기존 작업 중 변경과 Git 미병합 상태를 보여 준다. 파일 변경만으로 변경 주체는 확인할 수 없다.
+
+0.4 인덱스는 `.codemind/analysis-v1.json`의 임시 파일을 완성한 뒤 원자적으로 교체한다. 여러 프로세스의 결과는 프로젝트·버전·내용 검증을 통과해야 재사용된다. 이전 인덱스가 손상된 경우 현재 소스에서 재구성한다. 소스 읽기, 관계 추출 및 캐시 저장 사이에서 대시보드의 취소 플래그를 확인한다.
+
+증분 경로는 동일 구성과 파일 집합에서 명시적 반환 타입이 있는 최상위 함수 본문으로 변경이 제한된 경우에 사용한다. 최근 바뀐 파일의 관계를 다시 추출하고 다른 파일의 근거를 재사용한다. 선언과 해석 입력의 변화, 모듈 구문 변경 및 브랜치 전환은 전체 관계 분석으로 이어진다. [증분·전체 비교와 한계](PERFORMANCE.md)
 
 기술 선택은 TypeScript 6.0.3 Language Service와 로컬 STDIO MCP SDK 2.4.0을 유지했다. [TypeScript Language Service](https://github.com/microsoft/TypeScript/wiki/Using-the-Language-Service-API) · [MCP STDIO](https://ts.sdk.modelcontextprotocol.io/v2/serving/stdio) · [Node.js SQLite](https://nodejs.org/docs/latest-v24.x/api/sqlite.html)

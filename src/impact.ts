@@ -1,22 +1,22 @@
 import ts from "typescript";
 import { locate, withProject, type Project, type SourceLocation } from "./project.ts";
-import { declarationName, moduleRelations } from "./relations.ts";
+import { declarationName, moduleRelations, type CodeGraph } from "./relations.ts";
 
-export type ImpactQuery = { symbol: string; file?: string; line?: number; depth?: number; offset?: number; limit?: number };
+export type ImpactQuery = { symbol: string; file?: string; line?: number; depth?: number; offset?: number; limit?: number; includeDiagnostics?: boolean };
 type Declaration = { name: ts.Identifier; source: ts.SourceFile; location: SourceLocation };
-type ImportEdge = SourceLocation & { imports: string; specifier: string };
+type ImportEdge = SourceLocation & { imports: string; specifier: string; kind: string };
 
 function findDeclaration(
-  sources: Map<string, ts.SourceFile>,
-  checker: ts.TypeChecker,
+  project: Project,
   query: ImpactQuery,
 ): Declaration {
   const wantedFile = query.file?.replaceAll("\\", "/").replace(/^\.\//, "");
   const candidates = new Map<ts.Symbol, Declaration>();
-  for (const [file, source] of sources) {
+  for (const [file, source] of project.sources) {
     if (wantedFile && (ts.sys.useCaseSensitiveFileNames
       ? file !== wantedFile
       : file.toLowerCase() !== wantedFile.toLowerCase())) continue;
+    const checker = project.scopeFor(file).program.getTypeChecker();
 
     function visit(node: ts.Node) {
       const name = declarationName(node);
@@ -34,7 +34,7 @@ function findDeclaration(
   const matches = [...candidates.values()];
   if (matches.length === 1) return matches[0];
   if (!matches.length) {
-    throw new Error(`No declaration for "${query.symbol}" matched the query in tsconfig.json.`);
+    throw new Error(`No declaration for "${query.symbol}" matched the query in the configured project.`);
   }
   const choices = matches.slice(0, 8).map(({ location }) => `${location.file}:${location.line}`);
   throw new Error(`Multiple declarations for "${query.symbol}". Specify file and, if needed, line: ${choices.join(", ")}.`);
@@ -44,27 +44,34 @@ export function analyzeChangeImpact(directory: string, query: ImpactQuery) {
   return withProject(directory, (project) => analyzeProjectImpact(project, query));
 }
 
-export function analyzeProjectImpact(project: Project, query: ImpactQuery, modules?: ReturnType<typeof moduleRelations>["local"]) {
-  const { service, program, sources, sourcePath } = project;
+export function analyzeProjectImpact(project: Project, query: ImpactQuery, modules?: ReturnType<typeof moduleRelations>["local"], graph?: CodeGraph) {
+  const { sources, sourcePath } = project;
   const offset = query.offset ?? 0;
   const limit = query.limit ?? 40;
   const depth = query.depth ?? 3;
-  const checker = program.getTypeChecker();
-  const target = findDeclaration(sources, checker, query);
+  const target = findDeclaration(project, query);
   const position = target.name.getStart(target.source);
-  const references = service.findReferences(target.source.fileName, position) ?? [];
   const filesWithReferences = new Map<string, Map<number, SourceLocation>>();
-  for (const { references: entries } of references) {
-    for (const entry of entries) {
-      if (entry.isDefinition) continue;
-      const file = sourcePath(entry.fileName);
-      if (!file || (file === target.location.file && entry.textSpan.start === position)) continue;
-      const source = sources.get(file);
-      if (!source) continue;
-      const locations = filesWithReferences.get(file) ?? new Map<number, SourceLocation>();
-      locations.set(entry.textSpan.start, locate(source, file, entry.textSpan.start));
-      filesWithReferences.set(file, locations);
+  const add = (location: SourceLocation) => {
+    const locations = filesWithReferences.get(location.file) ?? new Map<number, SourceLocation>();
+    locations.set(location.line * 1_000_000 + location.column, location);
+    filesWithReferences.set(location.file, locations);
+  };
+  for (const { program, service } of project.scopes) {
+    if (!program.getSourceFile(target.source.fileName)) continue;
+    for (const { references: entries } of service.findReferences(target.source.fileName, position) ?? []) {
+      for (const entry of entries) {
+        if (entry.isDefinition) continue;
+        const file = sourcePath(entry.fileName);
+        if (!file || (file === target.location.file && entry.textSpan.start === position)) continue;
+        const source = sources.get(file);
+        if (source) add(locate(source, file, entry.textSpan.start));
+      }
     }
+  }
+  const node = graph?.symbols.find((symbol) => symbol.file === target.location.file && symbol.line === target.location.line && symbol.column === target.location.column);
+  if (node && project.layout.configs.length > 1) {
+    for (const edge of graph!.relations) if (edge.to === node.id) add({ file: edge.file, line: edge.line, column: edge.column });
   }
 
   const direct = [...filesWithReferences].sort(([a], [b]) => a.localeCompare(b)).map(([file, locations]) => ({
@@ -79,9 +86,9 @@ export function analyzeProjectImpact(project: Project, query: ImpactQuery, modul
     const seen = new Set(starts);
     const queue = [...starts].map((file) => ({ file, chain: [] as ImportEdge[] }));
     const imports = new Map<string, ImportEdge[]>();
-    for (const { file, line, column, imports: target, specifier } of (modules ?? moduleRelations(project).local)) {
+    for (const { file, line, column, imports: target, specifier, kind } of (modules ?? moduleRelations(project).local)) {
       const edges = imports.get(target) ?? [];
-      edges.push({ file, line, column, imports: target, specifier });
+      edges.push({ file, line, column, imports: target, specifier, kind });
       imports.set(target, edges);
     }
     for (let index = 0; index < queue.length; index += 1) {
@@ -111,7 +118,7 @@ export function analyzeProjectImpact(project: Project, query: ImpactQuery, modul
     evidence: {
       direct: "TypeScript symbol references, including import and export aliases",
       indirect: "Shortest compiler-resolved module chain to the declaration or a direct reference file",
-      scope: "Inspect these candidates for behavior changes. Runtime relationships and cross-project references are outside this analysis.",
+      scope: "Inspect these candidates for behavior changes. Runtime dispatch and unresolved or unconfigured modules cannot be inferred.",
     },
   };
 }

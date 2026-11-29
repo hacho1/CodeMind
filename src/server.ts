@@ -4,6 +4,7 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import { Collaboration } from "./collaboration.ts";
 import { registerCollaboration } from "./mcp-collaboration.ts";
+import { registerAnalysis } from "./mcp-analysis.ts";
 import { containsSecret } from "./project-store.ts";
 import { relatedTests, testEvidenceCurrent } from "./guardian.ts";
 import { checkProject } from "./project.ts";
@@ -15,7 +16,7 @@ const [directory, ...extra] = process.argv.slice(2);
 if (!directory || extra.length > 1 || extra.some((flag) => flag !== "--allow-writes")) throw new Error("Usage: node src/server.ts <project-directory> [--allow-writes]");
 const allowWrites = extra.includes("--allow-writes");
 const workspace = new Workspace(directory);
-const serverVersion = "0.3.0";
+const serverVersion = "0.4.0";
 const collaboration = new Collaboration(workspace);
 const session = randomUUID();
 let client: string | undefined;
@@ -41,14 +42,14 @@ const symbol = location.extend({ id: z.string(), name: z.string(), qualifiedName
 const relation = location.extend({ from: z.string(), to: z.string(), kind: z.string(), evidence: z.string() }).passthrough();
 const trail = z.object({ id: z.string(), chain: z.array(relation) });
 const indexStatus = z.object({
-  state: z.enum(["indexing", "stale", "ready", "error"]), revision: count, watching: z.boolean(),
+  state: z.enum(["indexing", "stale", "ready", "error", "paused"]), revision: count, watching: z.boolean(),
 }).passthrough();
 const diagnostic = z.object({ code: count, category: z.string(), message: z.string(), location: location.optional() });
 const pageOf = <T extends z.ZodType>(items: T) => z.object({
   total: count, offset: count, limit: count, items: z.array(items), nextOffset: count.nullable(),
 }).passthrough();
 const impactFile = z.object({ file: z.string(), referenceCount: count, references: z.array(location) });
-const importEvidence = location.extend({ imports: z.string(), specifier: z.string() });
+const importEvidence = location.extend({ imports: z.string(), specifier: z.string(), kind: z.string().optional() });
 const dependencyInput = z.object({
   id: text, depth: z.number().int().min(1).max(5).optional(), kind: text.optional(), ...pagination,
 });
@@ -77,9 +78,11 @@ serveStdio(() => {
       let contextBytes: number | undefined;
       try {
         const result = outputSchema.parse(run(inputSchema.parse(args))) as Record<string, unknown>;
+        const serialized = JSON.stringify(result);
+        if (Buffer.byteLength(serialized) > 512 * 1024) throw new Error("Response exceeds 512 KiB. Use a smaller page or narrower scope.");
         status = "ok";
         if (name === "get_relevant_context" && typeof result.bytes === "number") contextBytes = result.bytes;
-        return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result };
+        return { content: [{ type: "text", text: serialized }], structuredContent: result };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         errorText = containsSecret(message) ? "Tool operation failed" : message.slice(0, 220);
@@ -118,7 +121,7 @@ serveStdio(() => {
 
   tool("analyze_change_impact", "Find TypeScript references and downstream evidence before changing a shared symbol.", z.object({
     symbol: z.string().trim().min(1).max(200), file: text.optional(), line: z.number().int().positive().optional(),
-    depth: z.number().int().min(0).max(5).optional(), ...pagination,
+    depth: z.number().int().min(0).max(5).optional(), includeDiagnostics: z.boolean().optional(), ...pagination,
   }), z.object({
     target: location.extend({ symbol: z.string() }), directFileCount: count, direct: z.array(impactFile),
     indirectFileCount: count, indirect: z.array(z.object({ file: z.string(), chain: z.array(importEvidence) })),
@@ -135,9 +138,7 @@ serveStdio(() => {
 
   tool("get_index_status", "Read the current index revision, freshness and file watcher status.", noArgs, indexStatus,
         () => {
-      if (workspace.status.state === "indexing") {
-        try { workspace.refresh(); } catch { /* Return the captured index error. */ }
-      }
+      try { workspace.refresh(); } catch { /* Return the captured index error. */ }
       return workspace.status;
     });
 
@@ -156,10 +157,12 @@ serveStdio(() => {
       return {
         available: true, at: saved.at, current: current && saved.current, baselineAt: saved.baselineAt,
         diagnostics: saved.diagnostics, tests: saved.tests && { passed: saved.tests.passed, exitCode: saved.tests.exitCode },
-        needsFix: saved.needsFix.slice(0, 25), review: saved.review.slice(0, 15), unverified: saved.unverified,
+        needsFix: saved.needsFix.slice(0, 25), review: saved.review.slice(0, 15), architecture: saved.architecture,
+        unverified: saved.unverified,
       };
     });
 
   registerCollaboration(tool, collaboration, () => ({ channel: "mcp", label: client ?? "unknown-client" }), allowWrites);
+  registerAnalysis(tool, workspace, collaboration);
   return server;
 });

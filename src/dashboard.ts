@@ -16,14 +16,15 @@ for (let index = 0; index < options.length; index += 2) {
 }
 const root = resolve(directory);
 const workerFile = import.meta.url.endsWith(".ts") ? "./dashboard-worker.ts" : "./dashboard-worker.js";
-const worker = new Worker(new URL(workerFile, import.meta.url), { workerData: { root, tests } });
+const cancellation = new Int32Array(new SharedArrayBuffer(4));
+const worker = new Worker(new URL(workerFile, import.meta.url), { workerData: { root, tests, cancellation } });
 let status: IndexStatus = { state: "indexing", revision: 0, watching: false };
 let sequence = 0;
 let workerError: string | undefined;
 const pending = new Map<number, { resolve: (data: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>();
 worker.on("message", (message) => {
   if (message.status) {
-    status = message.status;
+    status = Atomics.load(cancellation, 0) ? { ...message.status, state: "paused", stage: undefined } : message.status;
     return;
   }
   const request = pending.get(message.id);
@@ -61,6 +62,7 @@ const assets = new Map([
   ["/style.css", ["style.css", "text/css; charset=utf-8"]],
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
   ["/collaboration.js", ["collaboration.js", "text/javascript; charset=utf-8"]],
+  ["/analysis.js", ["analysis.js", "text/javascript; charset=utf-8"]],
 ].map(([path, [file, type]]) => [path, { data: readFileSync(new URL("../web/" + file, import.meta.url)), type }]));
 
 function json(response: ServerResponse, status: number, value: unknown) {
@@ -93,7 +95,15 @@ const server = createServer({ requestTimeout: 15_000 }, async (request, response
       return;
     }
     try {
-      json(response, 200, await send(await readPayload(request)));
+      const action = await readPayload(request);
+      if (action?.name === "pause_analysis" || action?.name === "resume_analysis") {
+        if (workerError) throw new Error(workerError);
+        const pause = action.name === "pause_analysis";
+        Atomics.store(cancellation, 0, Number(pause));
+        status = { ...status, state: pause ? "paused" : "indexing", stage: pause ? undefined : "discovery", error: undefined };
+        worker.postMessage({ control: action.name });
+        json(response, 200, status);
+      } else json(response, 200, await send(action));
     } catch (error) {
       json(response, 400, { error: error instanceof Error ? error.message : String(error) });
     }

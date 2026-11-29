@@ -10,6 +10,8 @@ import { validateChanges } from "../src/project.ts";
 
 const [cli = "codex", caseId, ...extra] = process.argv.slice(2);
 const expanded = process.env.CODEMIND_BENCH_SUITE === "context";
+const comparison = process.env.CODEMIND_BENCH_METHOD ?? (expanded ? "context" : "analysis");
+if (!["context", "analysis"].includes(comparison)) throw new Error("CODEMIND_BENCH_METHOD must be context or analysis.");
 const suite = expanded ? contextCases : cases;
 const tasks = caseId ? suite.filter(({ id }) => id === caseId) : suite;
 if (extra.length || !tasks.length) {
@@ -54,7 +56,7 @@ function prompt(task) {
   return [
     task.request,
     "Work inside this checkout. Preserve unrelated behavior and the supplied tests. Do not install dependencies or browse.",
-    expanded
+    comparison === "context"
       ? `If get_relevant_context is available, call it before editing with symbol ${task.symbol}, file ${task.file}, includeCode true, depth 3 and maxBytes 8500. You can inspect more files if needed.`
       : `If analyze_change_impact is available, call it for ${task.symbol} in ${task.file} before editing. Otherwise inspect the references with the tools you have.`,
     "Run the existing tests. If validate_changes is available, call it after editing.",
@@ -144,7 +146,7 @@ if (!base.passed) throw new Error("The starter fixture must compile before the b
 const startTree = git(["rev-parse", "HEAD^{tree}"], starter);
 const report = {
   startedAt: new Date().toISOString(), model, effort, cliVersion: cliVersion.stdout.trim(),
-  nodeVersion: process.version, compilerVersion: base.compilerVersion, sourceFiles: base.sourceFiles, expanded, startTree, runs: [],
+  nodeVersion: process.version, compilerVersion: base.compilerVersion, sourceFiles: base.sourceFiles, expanded, comparison, startTree, runs: [],
 };
 console.log(`Codex ${model} (${effort}) · fixture ${startTree.slice(0, 10)} · ${runDirectory}`);
 

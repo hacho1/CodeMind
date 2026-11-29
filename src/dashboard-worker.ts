@@ -9,12 +9,16 @@ import { baseline, captureBaseline, snapshotDiff, testEvidenceCurrent, testPolic
 import { dependencies, graphView, inspectImpact, liveHistory, nodeDetails, overview, searchSymbols } from "./queries.ts";
 import { agentActivity, readState } from "./state.ts";
 import { Workspace } from "./workspace.ts";
+import { architectureRules } from "./architecture.ts";
+import { architectureReport, changeRisks } from "./inspection.ts";
+import { structure, workspacePackages } from "./workspace-queries.ts";
+import { analysisPage } from "./mcp-analysis.ts";
 
 if (!parentPort) throw new Error("CodeMind dashboard needs an analysis worker.");
 const channel = parentPort;
-const { root, tests } = workerData as { root: string; tests: string[] };
+const { root, tests, cancellation } = workerData as { root: string; tests: string[]; cancellation: Int32Array };
 const serverEntry = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./server.ts" : "./server.js", import.meta.url));
-const workspace = new Workspace(root, (status) => channel.postMessage({ status }));
+const workspace = new Workspace(root, (status) => channel.postMessage({ status }), { cancelled: () => Atomics.load(cancellation, 0) !== 0 });
 const approved = testPolicy(workspace.root, tests);
 workspace.startWatching();
 try { workspace.refresh(); } catch { /* Keep an index error visible in the dashboard. */ }
@@ -38,14 +42,20 @@ const text = z.string().max(500);
 const id = text.min(1);
 const operation = z.discriminatedUnion("name", [
   z.object({ name: z.literal("workspace") }),
-  z.object({ name: z.literal("map"), mode: z.enum(["files", "symbols"]), id: id.optional(), query: text.optional(), folder: text.optional(), taskId: z.uuid().optional() }),
+  z.object({ name: z.literal("map"), mode: z.enum(["files", "symbols"]), id: id.optional(), query: text.optional(), folder: text.optional(), taskId: z.uuid().optional(),
+    offset: z.number().int().min(0).max(75_000).optional(), depth: z.number().int().min(1).max(4).optional(),
+    kind: text.optional(), scope: z.enum(["project", "changes", "task", "impact"]).optional(), impactFiles: z.array(text).max(70).optional() }),
   z.object({ name: z.literal("details"), id, startLine: z.number().int().positive().optional() }),
   z.object({ name: z.literal("search"), query: text.optional() }),
-  z.object({ name: z.literal("impact"), symbol: id, file: id, line: z.number().int().positive() }),
+  z.object({ name: z.literal("impact"), symbol: id, file: id, line: z.number().int().positive(), includeDiagnostics: z.boolean().optional() }),
   z.object({ name: z.literal("diff"), revision: z.number().int().positive(), file: id }),
   z.object({ name: z.literal("baseline") }),
   z.object({ name: z.literal("verify"), tests: z.boolean() }),
   z.object({ name: z.literal("report") }),
+  z.object({ name: z.literal("architecture"), ...analysisPage }),
+  z.object({ name: z.literal("change_risks"), ...analysisPage }),
+  z.object({ name: z.literal("performance"), ...analysisPage }),
+  z.object({ name: z.literal("packages"), ...analysisPage }),
 ]);
 
 const localUser = { channel: "dashboard", label: "local-user" } as const;
@@ -117,9 +127,10 @@ async function dispatch(value: unknown) {
       };
     }
     case "map": {
-      const map = graphView(index ?? workspace.refresh(), request);
       const edited = new Set(workspace.changes.at(-1)?.changes.files.map(({ path }) => path));
       const relevant = request.taskId ? collaboration.task(request.taskId).task.files : [];
+      const only = request.scope === "changes" ? [...edited] : request.scope === "task" ? relevant : request.scope === "impact" ? request.impactFiles ?? [] : undefined;
+      const map = graphView(index ?? workspace.refresh(), { ...request, only });
       return { ...map, nodes: map.nodes.map((node) => ({
         ...node, modified: edited.has(node.file), taskTarget: relevant.includes(node.file),
       })) };
@@ -155,9 +166,17 @@ async function dispatch(value: unknown) {
         return report;
       } finally { verifying = false; }
     case "report": return report;
+    case "architecture": return { report: architectureReport(workspace, request), rules: architectureRules(workspace.root).rules.slice(0, 30) };
+    case "change_risks": return changeRisks(workspace, request, collaboration);
+    case "performance": return structure(workspace, request);
+    case "packages": return workspacePackages(workspace, request);
   }
 }
-channel.on("message", async ({ id, operation }) => {
+channel.on("message", async ({ id, operation, control }) => {
+  if (control) {
+    try { workspace.refresh(); } catch { /* The progress channel carries paused and failed states. */ }
+    return;
+  }
   try { channel.postMessage({ id, data: await dispatch(operation) }); }
   catch (error) { channel.postMessage({ id, error: error instanceof Error ? error.message : String(error) }); }
 });

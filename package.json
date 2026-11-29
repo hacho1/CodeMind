@@ -1,6 +1,6 @@
 {
   "name": "codemind-mvp",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,7 +8,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/codemind.test.mjs test/phase2.test.mjs test/phase3.test.mjs",
+    "test": "node --test --test-concurrency=1 test/codemind.test.mjs test/phase2.test.mjs test/phase3.test.mjs test/phase4.test.mjs",
     "bench": "node bench/run.mjs",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/dashboard.js",
@@ -16,12 +16,14 @@
     "test:ui": "node --test test/dashboard.test.mjs",
     "bench:analysis": "node bench/analysis.mjs",
     "codex:self": "node scripts/codex-self.mjs",
-    "bench:context": "node bench/context-analysis.mjs"
+    "bench:context": "node bench/context-analysis.mjs",
+    "bench:performance": "node bench/performance.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",
     "smol-toml": "1.9.1",
     "typescript": "6.0.3",
+    "yaml": "2.9.1",
     "zod": "4.6.7"
   },
   "devDependencies": {

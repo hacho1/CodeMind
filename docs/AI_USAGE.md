@@ -7,6 +7,8 @@
 - Claude Code 2.1.332와 Antigravity CLI 1.5.19의 Windows 실행 파일과 프로젝트 설정 경로를 확인했다. 제품 계정과 인증 상태는 각 CLI에 맡겼다. 실행에서 관측한 제한은 [0.3 검증 결과](0.3_VALIDATION.md)에 기록했다.
 - 설치된 Codebase Memory MCP로 초기 모듈 관계를 조사했다. 인덱싱에서 빠진 테스트는 소스를 읽어 대조했다.
 - 분석 정확도 수치는 합성 프로젝트와 정답 데이터, TypeScript 및 Node 실행 결과에서 계산했다. 모델의 설명이나 추정치를 측정값에 섞지 않았다.
+- 0.4에서는 Codebase Memory 0.11.0의 그래프, 호출 추적, 커버리지로 0.3 분석 경로를 검토했다. 제외된 테스트는 직접 읽었다. 독립형 Codex CLI와 로컬 MCP를 연결해 72파일 사본의 비교 과제를 실행했다.
+- 공개 측정 사본은 MIT 라이선스인 ts-pattern v5.9.2를 사용했다. 원본을 로컬 시험 경로에만 두고 CodeMind 공개 소스에는 포함하지 않았다. [ts-pattern 라이선스](https://github.com/gvergnaud/ts-pattern/blob/v5.9.2/LICENSE)
 
 ## 직접 의존성
 
@@ -17,7 +19,8 @@
 | `@modelcontextprotocol/client` | 2.4.0 | 실제 프로토콜 통합 테스트 | Apache-2.0 |
 | `zod` | 4.6.7 | 도구 및 API 스키마 | MIT |
 | `smol-toml` | 1.9.1 | Codex 프로젝트 설정 파싱과 등록 검증 | BSD-3-Clause |
+| `yaml` | 2.9.1 | pnpm 워크스페이스 YAML 파싱 | ISC |
 | `@types/node` | 24.19.4 | Node 타입 정보 | MIT |
 | `playwright-core` | 1.65.1 | 헤드리스 UI 검증 | Apache-2.0 |
 
-버전은 설치된 패키지와 `package-lock.json`에서 확인했다. 라이선스 표는 각 패키지의 메타데이터를 기준으로 한다. [TypeScript](https://github.com/microsoft/TypeScript) · [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) · [Zod](https://github.com/colinhacks/zod) · [DefinitelyTyped](https://github.com/DefinitelyTyped/DefinitelyTyped) · [Playwright](https://github.com/microsoft/playwright)
+버전은 설치된 패키지와 `package-lock.json`에서 확인했다. 라이선스 표는 각 패키지의 메타데이터를 기준으로 한다. [TypeScript](https://github.com/microsoft/TypeScript) · [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) · [Zod](https://github.com/colinhacks/zod) · [YAML](https://github.com/eemeli/yaml) · [DefinitelyTyped](https://github.com/DefinitelyTyped/DefinitelyTyped) · [Playwright](https://github.com/microsoft/playwright)

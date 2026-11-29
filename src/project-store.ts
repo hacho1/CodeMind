@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { canonical, ignoredPath, inside } from "./project.ts";
 import { contentHash } from "./relations.ts";
 import { localStatePath } from "./state.ts";
+import { containsSecret } from "./redaction.ts";
+export { containsSecret } from "./redaction.ts";
 
 export type RecordType = "memory" | "task" | "handoff";
 export type RecordInfo = {
@@ -15,10 +17,6 @@ export type RecordInfo = {
   updatedAt: string;
 };
 export type Stored<T> = T & RecordInfo;
-
-export function containsSecret(text: string) {
-  return /\b(?:gh[pousr]_[A-Za-z0-9]{24,}|github_pat_[A-Za-z0-9_]{24,}|sk-(?:proj-|ant-)?[A-Za-z0-9_-]{24,}|AIza[A-Za-z0-9_-]{32,})\b|-----BEGIN [\w ]*PRIVATE KEY-----|\bBearer\s+[A-Za-z0-9_.~+-]{12,}|\b(?:password|passwd|client_secret|api[_ -]?key|access[_ -]?token)\s*[:=]\s*["']?[A-Za-z0-9_.~!@#$%^&*+-]{8,}/i.test(text);
-}
 
 export function cleanText(text: string) {
   if (containsSecret(text)) throw new Error("Records must not contain credentials or private keys.");

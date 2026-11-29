@@ -12,7 +12,7 @@
 
 CodeMind는 세 제품에서 제공하는 로컬 STDIO 형식을 사용한다. 제품의 사용자 범위 설정은 이 화면에서 변경하지 않는다. 설치 감지는 PATH 및 알려진 실행 파일 위치를 확인한다. 서버에 실제로 도달한 호출이 성공하면 마지막 성공 시간을 표시한다. 활성 연결 표시는 해당 프로세스의 성공한 호출을 근거로 한다. 공개 모델 에이전트로 확인한 범위는 [0.3 검증 결과](0.3_VALIDATION.md)에 있다.
 
-기본 MCP 세션의 도구 21개는 조회 전용이다. 기록 기능을 사용할 세션에 `--allow-writes`를 추가하면 SQLite 결정·작업·인수인계용 도구 6개가 열린다. 설정 미리보기에서 같은 옵션을 선택할 수 있다. 변경 도구를 호출할 수 있는 클라이언트는 로컬 세션 또는 신뢰한 에이전트로 제한해서 운영한다. 표에 표시되는 에이전트 종류는 클라이언트가 선언한 이름을 근거로 한다.
+기본 MCP 세션의 도구 29개는 조회 전용이다. 기록 기능을 사용할 세션에 `--allow-writes`를 추가하면 SQLite 결정·작업·인수인계용 도구 6개가 열린다. 설정 미리보기에서 같은 옵션을 선택할 수 있다. 표에 표시되는 제품은 클라이언트가 선언한 이름을 근거로 한다.
 
 ## Codex에서 연결
 
@@ -97,3 +97,20 @@ $cli = Get-ChildItem -LiteralPath .local/codex/node_modules/@openai -Recurse -Fi
 & $cli login status
 npm.cmd run bench -- $cli retry-delay
 ```
+
+## 0.4 분석 및 Architecture Guardian 도구
+
+| 도구 | 확인할 정보 |
+| --- | --- |
+| `get_project_structure`, `get_workspace_packages` | 구성, 분석 범위 밖 경로, 패키지 간 실제 간선과 대표 위치 |
+| `get_analyzer_capabilities`, `get_index_status` | 언어 지원과 실제 파일 수, 인덱스 상태, 캐시, 갱신 시간 및 저장 크기 |
+| `get_architecture_rules` | 전체 또는 `file`에 적용할 프로젝트 규칙과 레이어 |
+| `check_architecture_violations` | 실제 위반 위치, 기준점에서 추가·해결된 항목, 현재 규칙의 검증 상태 |
+| `get_change_risks`, `get_graph_changes` | 공개 선언, 관계, 순환, Guardian 근거 및 최근 감시 배치의 리비전 |
+| `get_dependency_path` | 인덱스 파일 또는 심볼 ID `from`과 `to`, 선택적 `depth` 1–5 및 `kind`. 선택 범위의 최단 정적 경로 하나 |
+
+`analyze_change_impact`의 직접 참조와 간접 모듈 경로는 기존 호출에 그대로 제공된다. 추가 `findings`에 컴파일러 오류, 직접 관계, 심볼 경로를 가진 간접 영향, 모듈 검토 후보, 해석 불가 항목이 있다. 현재 타입 오류가 필요하면 `includeDiagnostics: true`를 사용한다.
+
+`get_relevant_context`는 기존 옵션 외에 `maxFiles`, `maxSymbols`, `relationKinds`, `includeTests`, `includeMemory`, `handoffId`를 받는다. 기본 코드 발췌는 선택적이며 `bytes`는 구조화된 JSON의 UTF-8 크기다. 항목이 예산을 넘겼으면 `nextOffset`과 이전 페이지의 `expectedFingerprint`로 계속한다. `excluded.limited`는 파일·심볼 제한으로 생략된 항목이며 대상 또는 제한을 조정하면 추가로 조회할 수 있다.
+
+대규모 조회 도구에는 페이지 매개변수가 적용된다. 구조화된 응답이 512 KiB를 넘으면 경로나 페이지 크기를 좁힌다. 아키텍처 규칙과 코드 발췌는 명시된 분석 데이터다. [0.4 실측 MCP 결과](PERFORMANCE.md)
