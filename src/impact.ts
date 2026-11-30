@@ -1,8 +1,10 @@
 import ts from "typescript";
 import { locate, withProject, type Project, type SourceLocation } from "./project.ts";
 import { declarationName, moduleRelations, type CodeGraph } from "./relations.ts";
+import type { ChangeKind } from "./impact-ranking.ts";
 
-export type ImpactQuery = { symbol: string; file?: string; line?: number; depth?: number; offset?: number; limit?: number; includeDiagnostics?: boolean };
+export type ImpactQuery = { symbol: string; file?: string; line?: number; depth?: number; offset?: number; limit?: number;
+  includeDiagnostics?: boolean; changeKind?: ChangeKind };
 type Declaration = { name: ts.Identifier; source: ts.SourceFile; location: SourceLocation };
 type ImportEdge = SourceLocation & { imports: string; specifier: string; kind: string };
 

@@ -5,12 +5,13 @@ import { canonical } from "./project.ts";
 import { cleanText, containsSecret, ProjectStore, relativeFile, type Stored } from "./project-store.ts";
 import { readState } from "./state.ts";
 import type { IndexState, Workspace } from "./workspace.ts";
+import { measured } from "./performance.ts";
 
 export const agentName = z.enum(["codex", "claude-code", "antigravity", "human", "unknown"]);
 export const memoryKind = z.enum(["purpose", "rule", "decision", "feature", "constraint", "issue", "change", "test", "next"]);
 export const taskStatus = z.enum(["planned", "in_progress", "blocked", "ready_for_handoff", "awaiting_verification", "completed", "cancelled"]);
 export type AgentName = z.output<typeof agentName>;
-export type Actor = { channel: "dashboard" | "mcp"; label: string };
+export type Actor = { channel: "dashboard" | "mcp"; label: string; session?: string };
 
 export function agentForClient(client?: string): AgentName {
   const name = client?.toLowerCase() ?? "";
@@ -43,7 +44,7 @@ export const progressInput = z.object({
 
 export const finishInput = z.object({ id: key, revision }).strict();
 export const handoffInput = z.object({
-  taskId: key, revision, to: agentName.exclude(["unknown"]), next: safeText(750).optional(),
+  taskId: key, revision, to: agentName.exclude(["unknown"]), next: safeText(750).optional(), sameAgent: z.boolean().optional(),
 }).strict();
 export const acceptInput = z.object({ id: key, revision }).strict();
 export const idInput = z.object({ id: key }).strict();
@@ -164,8 +165,11 @@ export class Collaboration {
   get store() { return this.#store ??= new ProjectStore(this.#workspace.root); }
   close() { this.#store?.close(); }
   current() {
-    const index = this.#workspace.refresh();
-    return { index, git: gitContext(index), revision: this.#workspace.status.revision };
+    return this.#view(this.#workspace.refresh());
+  }
+  async query() { return this.#view(await this.#workspace.query()); }
+  #view(index: IndexState) {
+    return { index, git: measured("gitStatus", () => gitContext(index)), revision: this.#workspace.status.revision };
   }
 
   memory(input: z.output<typeof memoryQuery>, view = this.current()) {
@@ -284,7 +288,9 @@ export class Collaboration {
     return this.store.transaction(() => {
       const old = this.store.get<Task>("task", input.taskId);
       if (!active(old.status) || old.status === "planned") throw new Error("Only an active started task can be handed off.");
-      if (old.owner === input.to) throw new Error("Choose a different handoff recipient.");
+      if (old.owner === input.to && !(input.sameAgent && actor.channel === "mcp" && actor.session && agentForClient(actor.label) === input.to)) {
+        throw new Error("Choose a different recipient or request an independent MCP session with sameAgent.");
+      }
       const task = this.store.update<Task>("task", {
         ...old, status: "ready_for_handoff", history: [...old.history, event(actor, "Handoff prepared")].slice(-24),
       }, input.revision);
@@ -317,6 +323,9 @@ export class Collaboration {
       const row = this.store.get<Handoff>("handoff", input.id);
       if (row.status !== "ready") throw new Error("This handoff was already accepted.");
       if (actor.channel === "mcp" && agentForClient(actor.label) !== row.to) throw new Error("This handoff is addressed to another agent.");
+      if (row.from === row.to && (actor.channel !== "mcp" || !actor.session || !row.author.session || actor.session === row.author.session)) {
+        throw new Error("A separate MCP session must accept this handoff.");
+      }
       const old = this.store.get<Task>("task", row.taskId);
       if (old.status !== "ready_for_handoff" || old.revision !== row.taskRevision) {
         throw new Error("The task changed after handoff. Prepare a fresh packet.");

@@ -16,7 +16,8 @@ const paged = <T extends z.ZodType>(item: T) => z.object({ total: n, offset: n, 
 const location = z.object({ file: z.string(), line: n.optional(), column: n.optional() });
 const violation = z.object({ id: z.string(), ruleId: z.string(), ruleName: z.string(), severity: z.enum(["error", "warning", "info"]),
   kind: z.enum(["dependency", "cycle", "protected"]), location, target: z.string().optional(),
-  relation: z.string().optional(), evidence: z.string(), members: z.array(z.string()).optional() });
+  relation: z.string().optional(), evidence: z.string(), members: z.array(z.string()).optional(),
+  path: z.array(location.extend({ to: z.string() })).optional() });
 const relation = location.extend({ from: z.string(), to: z.string(), kind: z.string(), evidence: z.string() }).passthrough();
 const state = z.enum(["valid", "invalid", "missing"]);
 const languages = z.object({ typescript: n, javascript: n });
@@ -37,13 +38,16 @@ export function registerAnalysis(register: Register, workspace: Workspace, colla
     z.strictObject({}), indexOnly.extend({ engine: z.string(), version: z.string(), detected: languages,
       scope: z.array(z.string()), languages: z.array(z.object({ id: z.string(), level: z.string(), extensions: z.array(z.string()), coverage: z.string() })),
     }), () => capabilities(workspace));
-  register("get_architecture_rules", "Read user-defined architecture rules before modifying code. Supply a project-relative file to scope them.",
-    z.strictObject({ file: queryText.optional(), ...analysisPage }), indexOnly.extend({
+  register("get_architecture_rules", "Read user-defined architecture rules before modifying code. Scope them to project files or a saved task.",
+    z.strictObject({ file: queryText.optional(), files: z.array(queryText).min(1).max(32).optional(), taskId: z.uuid().optional(), ...analysisPage }), indexOnly.extend({
       path: z.string(), state, error: z.string().nullable(), hash: z.string().nullable(),
       layers: z.array(z.object({ id: z.string(), name: z.string(), paths: z.array(z.string()) })), rules: paged(architectureSchema.shape.rules.element),
-    }), ({ file, ...bounds }) => {
-    const current = workspace.refresh();
-    const { rules, ...rest } = architectureRules(workspace.root, file && relativeFile(workspace.root, file));
+    }), async ({ file, files, taskId, ...bounds }) => {
+    const view = taskId ? await collaboration.query() : undefined;
+    const current = view?.index ?? await workspace.query();
+    const targets = [...(file ? [file] : []), ...(files ?? []), ...(taskId ? collaboration.task(taskId, view).task.files : [])]
+      .map((target) => relativeFile(workspace.root, target));
+    const { rules, ...rest } = architectureRules(workspace.root, file || files || taskId ? targets : undefined);
     return { index: indexEvidence(workspace, current), ...rest, rules: page(rules, bounds) };
   });
   register("check_architecture_violations", "Check compiler-resolved dependencies, static cycles and protected changes against local rules and a saved baseline.",
@@ -52,7 +56,9 @@ export function registerAnalysis(register: Register, workspace: Workspace, colla
       compared: z.boolean(), policyChanged: z.boolean(), externalHistory: z.boolean(),
       diagram: z.object({ layers: z.array(z.object({ id: z.string(), name: z.string(), files: n })),
         connections: z.array(z.object({ from: z.string(), to: z.string(), count: n, violations: n })) }),
-      violations: paged(violation), added: paged(violation), resolved: paged(violation),
+      violations: paged(violation), added: paged(violation), existing: paged(violation), resolved: paged(violation),
+      exemptions: z.array(location.extend({ ruleId: z.string(), target: z.string(), reason: z.string() })), exemptionCount: n,
+      unresolved: z.array(location.extend({ kind: z.string(), evidence: z.string() })), unresolvedCount: n,
     }), (args) => architectureReport(workspace, args));
   register("get_change_risks", "Review API and relation changes, static cycles, policy violations and real Guardian evidence.",
     z.strictObject(analysisPage), indexOnly.extend({

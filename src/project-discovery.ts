@@ -16,6 +16,7 @@ export type ProjectConfig = { id: string; directory: string; config: ts.ParsedCo
 export type WorkspacePackage = { name: string; directory: string; manifest: string; configs: string[] };
 export type ProjectLayout = {
   key: string;
+  inventoryKey: string;
   configs: ProjectConfig[];
   packages: WorkspacePackage[];
   inventory: string[];
@@ -27,6 +28,7 @@ export type ProjectLayout = {
 
 type Entries = { files: string[]; directories: string[] };
 const empty: Entries = { files: [], directories: [] };
+class ConfigUnavailable extends Error {}
 // The pinned compiler uses this matcher for include/exclude semantics. Supplying
 // our inventory keeps it from walking symlinks or excluded directories.
 const matchFiles = (ts as typeof ts & { matchFiles: (
@@ -59,7 +61,13 @@ function inventory(root: string, check: () => void) {
       }
     }
   }
-  return { entries: found.sort(), tree };
+  const inventoryKey = digest(JSON.stringify([...tree].sort(([a], [b]) => a.localeCompare(b))
+    .map(([path, { files, directories }]) => [path, files.sort(), directories.sort()])));
+  return { entries: found.sort(), tree, inventoryKey };
+}
+
+export function currentInventoryKey(root: string, check: () => void) {
+  return inventory(root, check).inventoryKey;
 }
 
 function manifest(text?: string): { name?: unknown; workspaces?: unknown } {
@@ -98,13 +106,12 @@ function packageFolders(files: string[], patterns: unknown[], notes: string[]) {
 }
 
 export function discoverProject(root: string, io: ProjectInputs): ProjectLayout {
-  const { entries, tree } = inventory(root, io.check);
+  const { entries, tree, inventoryKey } = inventory(root, io.check);
   const known = new Set(entries);
   const notes: string[] = [];
   const folders = packageFolders(entries, workspacePatterns(known, root, io, notes), notes);
   const settings = new Set(entries.filter((path) => buildSettings.test(basename(path))));
   const configs = new Map<string, ProjectConfig>();
-  const errors: string[] = [];
   const host: ts.ParseConfigFileHost = {
     ...ts.sys, readFile: (file) => {
       const text = io.readFile(file);
@@ -119,22 +126,25 @@ export function discoverProject(root: string, io: ProjectInputs): ProjectLayout 
     readDirectory: (folder, ext, exclude, include, depth) =>
       matchFiles(folder, ext, exclude, include, ts.sys.useCaseSensitiveFileNames, root, depth,
         (path) => tree.get(canonical(resolve(root, path))) ?? empty, io.realpath),
-    onUnRecoverableConfigFileDiagnostic: ({ messageText }) => { errors.push(ts.flattenDiagnosticMessageText(messageText, "\n")); },
+    onUnRecoverableConfigFileDiagnostic: () => {},
   };
 
   function add(full: string) {
     io.check();
     const path = inside(root, full);
     const physical = path && resolveProjectFile(root, path);
-    if (!physical) throw new Error("A TypeScript project reference is missing or outside the selected root.");
+    if (!physical) throw new ConfigUnavailable("A TypeScript project reference is missing or outside the selected root.");
     const id = inside(root, physical)!;
     if (configs.has(canonical(id))) return;
     if (configs.size >= maxConfigs) throw new Error("Workspace discovery exceeded 80 TypeScript configs.");
-    const config = ts.getParsedCommandLineOfConfigFile(physical, {}, host);
+    let parseError: string | undefined;
+    const config = ts.getParsedCommandLineOfConfigFile(physical, {}, { ...host,
+      onUnRecoverableConfigFileDiagnostic: ({ messageText }) => { parseError = ts.flattenDiagnosticMessageText(messageText, "\n"); } });
     const configErrors = config?.errors.filter(({ code }) => code !== 18003 || !config.projectReferences?.length) ?? [];
-    if (!config || configErrors.length || errors.length) {
-      const issue = configErrors[0] ? ts.flattenDiagnosticMessageText(configErrors[0].messageText, "\n") : errors[0];
-      throw new Error(id + ": " + (issue ?? "Unable to read the project configuration.").replaceAll(root, "."));
+    if (!config || configErrors.length || parseError) {
+      const issue = configErrors[0] ? ts.flattenDiagnosticMessageText(configErrors[0].messageText, "\n") : parseError;
+      throw new ConfigUnavailable(id + ": " + (issue ?? "Unable to read the project configuration.")
+        .replaceAll(root, ".").replaceAll(root.replaceAll("\\", "/"), "."));
     }
     config.fileNames = config.fileNames.filter((name) => {
       const file = inside(root, name);
@@ -149,7 +159,15 @@ export function discoverProject(root: string, io: ProjectInputs): ProjectLayout 
     const dir = resolve(root, folder);
     const names = ["tsconfig.json", "jsconfig.json"].map((file) => resolve(dir, file));
     const choice = names.find((name) => io.fileExists(name));
-    if (choice) add(choice);
+    if (!choice) continue;
+    if (folder === ".") { add(choice); continue; }
+    const prior = new Set(configs.keys());
+    try { add(choice); }
+    catch (error) {
+      if (!(error instanceof ConfigUnavailable)) throw error;
+      for (const key of configs.keys()) if (!prior.has(key)) configs.delete(key);
+      if (notes.length < maxConfigs) notes.push("Optional workspace configuration skipped: " + error.message);
+    }
   }
   if (!configs.size && !folders.slice(1).length) {
     for (const file of entries.filter((path) => basename(path) === "tsconfig.json" || basename(path) === "jsconfig.json")) add(resolve(root, file));
@@ -169,6 +187,7 @@ export function discoverProject(root: string, io: ProjectInputs): ProjectLayout 
   const settingsList = [...settings].sort();
   const sourceInventory = entries.filter((path) => sources.test(path));
   return {
+    inventoryKey,
     key: digest(JSON.stringify([ts.version, settingsList.map((path) => [path, digest(io.readFile(resolve(root, path)) ?? "")]),
       configsList.map(({ id, config }) => [id, config.fileNames, config.projectReferences, config.options]), sourceInventory])),
     configs: configsList, packages: packageList, inventory: sourceInventory, settings: settingsList,

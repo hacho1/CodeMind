@@ -4,6 +4,9 @@ import { ignoredPath, openProject, resolveProjectFile, type Project } from "./pr
 import { contentHash, safeBodyEdit, type CodeGraph, type Relation, type SymbolNode } from "./relations.ts";
 import { readIndex, writeIndex } from "./index-cache.ts";
 import { typeScriptAnalyzer } from "./analyzer.ts";
+import { currentInventoryKey } from "./project-discovery.ts";
+import { ProjectInputs } from "./project-inputs.ts";
+import { measured, measuredAsync } from "./performance.ts";
 
 type FileState = { hash: string; text: string };
 export type Snapshot = {
@@ -27,6 +30,8 @@ export type IndexStatus = {
   commit?: string | null;
   error?: string;
   watching: boolean;
+  freshness?: { state: "Fresh" | "Updating" | "Stale" | "Unavailable"; verifiedAt?: string;
+    method?: "full" | "inputs"; generation: number };
   metrics?: { mode: "full" | "incremental" | "cache"; cache: "missing" | "hit" | "invalidated" | "disabled" | "written" | "unsaved";
     durationMs: number; bytes: number; indexedFiles: number; excludedFiles: number; reanalyzedFiles: number;
     configs: number; packages: number; symbols: number; relations: number; rssMiB: number };
@@ -169,6 +174,10 @@ export class Workspace {
   #poll?: NodeJS.Timeout;
   #debounce?: NodeJS.Timeout;
   #forceResolution = false;
+  #generation = 0;
+  #verified?: { verifiedAt: string; method: "full" | "inputs" };
+  #query?: Promise<IndexState>;
+  #closed = false;
   readonly #options: { cache?: boolean; cancelled?: () => boolean };
   readonly changes: ChangeBatch[] = [];
 
@@ -180,25 +189,79 @@ export class Workspace {
     this.#notify = notify;
   }
 
-  get status() { return this.#status; }
+  get status(): IndexStatus {
+    const state = this.#status.state;
+    const freshness = state === "indexing" || this.#query && state === "ready" ? "Updating" :
+      state === "ready" ? "Fresh" : this.#current ? "Stale" : "Unavailable";
+    return { ...this.#status, freshness: { state: freshness, generation: this.#generation, ...this.#verified } };
+  }
   get current() { return this.#current; }
 
   #update(next: Partial<IndexStatus>) {
     this.#status = { ...this.#status, ...next };
-    this.#notify(this.#status);
+    this.#notify(this.status);
   }
 
   #checkpoint = () => {
-    if (this.#options.cancelled?.()) throw new AnalysisPaused();
+    if (this.#closed || this.#options.cancelled?.()) throw new AnalysisPaused();
   };
+
+  #markVerified(method: "full" | "inputs") {
+    this.#verified = { verifiedAt: new Date().toISOString(), method };
+  }
+
+  /** Verify every recorded input for read queries without reparsing unchanged configuration. */
+  query(): Promise<IndexState> {
+    if (!this.#query) this.#query = this.#audit().finally(() => {
+      this.#query = undefined;
+      if (!this.#closed && this.#status.state === "ready") this.#notify(this.status);
+    });
+    return this.#query;
+  }
+
+  async #audit() {
+    this.#checkpoint();
+    const candidate = this.#current;
+    if (!candidate || this.#status.state !== "ready" || this.#forceResolution) return this.refresh();
+    const generation = this.#generation;
+    const { snapshot, project } = candidate;
+    const matchesGit = () => {
+      const { branch, commit } = measured("gitIdentity", () => currentGit(this.root));
+      return snapshot.branch === branch && (snapshot.commit ?? null) === commit;
+    };
+    const matchesInventory = () =>
+      measured("inventory", () => currentInventoryKey(this.root, this.#checkpoint)) === project.layout.inventoryKey;
+    try {
+      if (matchesGit() && matchesInventory()) {
+        const io = new ProjectInputs(this.root, this.#checkpoint);
+        const unchanged = () => this.#current === candidate && this.#generation === generation && this.#status.state === "ready";
+        const equal = await measuredAsync("manifestValidation", () =>
+          io.verify(project.manifest.probes, unchanged));
+        this.#checkpoint();
+        const rules = measured("settingsRead", () => {
+          const path = resolveProjectFile(this.root, "codemind.rules.json");
+          return path ? contentHash(readFileSync(path, "utf8")) : undefined;
+        });
+        if (equal && rules === snapshot.files["codemind.rules.json"]?.hash && unchanged() && matchesGit() && matchesInventory()) {
+          this.#markVerified("inputs");
+          return candidate;
+        }
+      }
+    } catch (error) {
+      if (error instanceof AnalysisPaused) throw error;
+      // The normal refresh retries transient Windows reads and records index errors.
+    }
+    if (this.#status.state === "ready") this.#update({ state: "stale" });
+    return this.refresh();
+  }
 
   refresh() {
     const start = performance.now();
     try {
       this.#checkpoint();
       const previous = this.#current;
-      const { branch, commit } = currentGit(this.root);
-      const saved = !previous && this.#options.cache !== false ? readIndex(this.root) : undefined;
+      const { branch, commit } = measured("gitIdentity", () => currentGit(this.root));
+      const saved = !previous && this.#options.cache !== false ? measured("storedIndexReadAndDecode", () => readIndex(this.root)) : undefined;
       const cacheCandidate = saved?.state === "found" && saved.stored.branch === branch && saved.stored.commit === commit ? saved : undefined;
       const force = this.#forceResolution || !!previous && previous.snapshot.branch !== branch;
       const project = this.#session.refresh(force, cacheCandidate?.stored.manifest, (stage) => {
@@ -206,10 +269,11 @@ export class Workspace {
           update: stage === "compiler" || !previous ? "full" : "partial" });
       });
       this.#forceResolution = false;
-      const files = currentFiles(project, previous);
+      const files = measured("snapshotFilesAndSettings", () => currentFiles(project, previous));
       const parts = Object.entries(files).map(([path, state]) => [path, state.hash]).sort(([a], [b]) => a.localeCompare(b));
       const fingerprint = contentHash(JSON.stringify([branch, commit, project.signal, parts]));
       if (previous?.project === project && previous.snapshot.fingerprint === fingerprint) {
+        this.#markVerified("full");
         if (this.#status.state !== "ready") this.#update({ state: "ready", stage: undefined, update: "unchanged", error: undefined });
         return previous;
       }
@@ -223,7 +287,7 @@ export class Workspace {
       const sameGraph = previous?.project === project;
       if (!sameGraph && !cacheHit) this.#update({ state: "indexing", stage: "relations", update: incremental ? "partial" : "full" });
       const graph = sameGraph ? previous.graph : cacheHit ? cacheCandidate.graph :
-        typeScriptAnalyzer.graph(project, incremental ? previous?.graph : undefined, changed, this.#checkpoint);
+        measured("graphBuild", () => typeScriptAnalyzer.graph(project, incremental ? previous?.graph : undefined, changed, this.#checkpoint));
       this.#checkpoint();
       const snapshot: Snapshot = {
         capturedAt: new Date().toISOString(), fingerprint, branch, commit, files,
@@ -233,7 +297,7 @@ export class Workspace {
       let bytes = cacheHit ? cacheCandidate.bytes : 0;
       if (this.#options.cache !== false && !cacheHit) {
         this.#update({ state: "indexing", stage: "save" });
-        bytes = writeIndex(this.root, project.manifest, graph, branch, commit);
+        bytes = measured("storedIndexWrite", () => writeIndex(this.root, project.manifest, graph, branch, commit));
       }
       this.#current = { snapshot, project, graph };
       if (previous) {
@@ -257,6 +321,7 @@ export class Workspace {
         configs: project.layout.configs.length, packages: project.layout.packages.length,
         symbols: graph.symbols.length, relations: graph.relations.length, rssMiB: Math.round(process.memoryUsage.rss() / 1048576),
       };
+      this.#markVerified("full");
       this.#update({ state: "ready", stage: undefined, update: incremental || sameGraph ? "partial" : "unchanged",
         revision, indexedAt: cacheHit ? cacheCandidate.stored.at : snapshot.capturedAt, branch, commit, metrics, error: undefined });
       return this.#current;
@@ -271,15 +336,15 @@ export class Workspace {
     }
   }
 
-  #reconcile = () => {
-    try { this.refresh(); } catch { /* Keep the last good graph visible until the configuration recovers. */ }
-  };
+  #reconcile = () => this.query().catch(() => { /* Keep the last good graph visible until the configuration recovers. */ });
 
   startWatching() {
     if (this.#poll) return;
     try {
-      this.#watcher = watch(this.root, { recursive: true, persistent: false }, (_event, name) => {
-        if (name && (ignoredPath(name) || !/\.(?:[cm]?[jt]sx?|json|ya?ml|lock)$/i.test(name))) return;
+      this.#watcher = watch(this.root, { recursive: true, persistent: false }, (event, name) => {
+        if (name && ignoredPath(name)) return;
+        if (name && event === "change" && !/\.(?:[cm]?[jt]sx?|json|ya?ml|lock)$/i.test(name)) return;
+        this.#generation++;
         if (!name || /(?:package\.json|[-.]lock\.)$/i.test(name)) this.#forceResolution = true;
         if (this.#status.state === "ready") this.#update({ state: "stale" });
         clearTimeout(this.#debounce);
@@ -291,7 +356,8 @@ export class Workspace {
       });
       this.#watcher.on("error", () => {
         this.#watcher?.close();
-        this.#update({ watching: false });
+        this.#generation++;
+        this.#update({ watching: false, ...(this.#current && this.#status.state === "ready" ? { state: "stale" } : {}) });
       });
       this.#update({ watching: true });
     } catch {
@@ -308,6 +374,7 @@ export class Workspace {
   }
 
   close() {
+    this.#closed = true;
     this.#watcher?.close();
     clearTimeout(this.#debounce);
     clearTimeout(this.#poll);

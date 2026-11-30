@@ -26,7 +26,8 @@ export function analysisViews({ request, render, state, element, group, card, bu
       element("span", "small muted", names[issue.kind] + " · " + issue.ruleId),
       group("div", "row", element("code", "path", position), line && button("근거 코드 보기", () => openLocation(file, line))),
       issue.target && element("code", "path", "→ " + issue.target),
-      issue.members?.length && element("p", "muted wrap", issue.members.join(" → ")),
+      issue.path?.length && element("p", "muted wrap", [issue.path[0].file, ...issue.path.map(({ to }) => to)].join(" → ")),
+      !issue.path?.length && issue.members?.length && element("p", "muted wrap", issue.members.join(", ")),
       element("p", "small muted", issue.evidence));
   }
 
@@ -45,7 +46,7 @@ export function analysisViews({ request, render, state, element, group, card, bu
 
   async function architecture() {
     const { report, rules } = await request("architecture", { offset: issueOffset, limit: pageSize });
-    const options = [["violations", "현재 위반"], ["added", "새 위반"], ["resolved", "해결된 위반"]];
+    const options = [["violations", "현재 위반"], ["added", "새 위반"], ["existing", "기존 위반"], ["resolved", "해결된 위반"]];
     const tabs = group("div", "row", ...options.map(([key, label]) => {
       const control = button(label + " " + report[key].total, () => { issueView = key; issueOffset = 0; void render(); });
       control.setAttribute("aria-pressed", String(issueView === key));
@@ -67,7 +68,12 @@ export function analysisViews({ request, render, state, element, group, card, bu
       !report.compared && element("p", "muted", "Change Guardian에서 기준점을 저장하면 신규 위반을 추적할 수 있습니다."),
       report.policyChanged && element("p", "warning", "기준점 이후 규칙 파일이 변경되었습니다. 현재 규칙으로 두 상태를 비교했습니다."),
       list(items.items.map(violation), config.state === "valid" ? "이 목록에 표시할 위반이 없습니다." : "규칙 설정을 확인하세요."),
-      pager(items.offset, items.nextOffset, (offset) => { issueOffset = offset; void render(); }));
+      pager(items.offset, items.nextOffset, (offset) => { issueOffset = offset; void render(); }),
+      report.exemptionCount > 0 && disclosure("적용된 예외 " + report.exemptionCount, list(report.exemptions.map(({ file, line, target, reason }) =>
+        group("div", "trace-card", element("code", "path", file + ":" + line + " → " + target), element("span", "small muted", reason))), "")),
+      report.unresolvedCount > 0 && disclosure("해석하지 못한 모듈 관계 " + report.unresolvedCount,
+        list(report.unresolved.map(({ file, line, evidence }) => group("div", "trace-card", button(file + ":" + line,
+          () => openLocation(file, line)), element("span", "small muted", evidence))), "")));
     return group("div", "stack", layers(report.diagram), group("div", "columns", source, issues));
   }
 

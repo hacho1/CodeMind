@@ -11,12 +11,20 @@ import { checkProject } from "./project.ts";
 import { changedFiles, dependencies, inspectImpact, nodeDetails, overview, page, searchSymbols } from "./queries.ts";
 import { readState, recordAgentEvent, type AgentEvent } from "./state.ts";
 import { Workspace } from "./workspace.ts";
+import { measured, measuredAsync, traceQuery } from "./performance.ts";
+import { exposesTool, toolProfiles, type ToolProfile } from "./tool-profiles.ts";
+import { changeKinds } from "./impact-ranking.ts";
 
 const [directory, ...extra] = process.argv.slice(2);
-if (!directory || extra.length > 1 || extra.some((flag) => flag !== "--allow-writes")) throw new Error("Usage: node src/server.ts <project-directory> [--allow-writes]");
+const profiles = extra.filter((flag) => flag.startsWith("--profile="));
+const profile = (profiles[0]?.slice("--profile=".length) ?? "full") as ToolProfile;
+if (!directory || new Set(extra).size !== extra.length || profiles.length > 1 || !toolProfiles.includes(profile) ||
+  extra.some((flag) => flag !== "--allow-writes" && !profiles.includes(flag))) {
+  throw new Error("Usage: node src/server.ts <project-directory> [--profile=essential|collaboration|full] [--allow-writes]");
+}
 const allowWrites = extra.includes("--allow-writes");
 const workspace = new Workspace(directory);
-const serverVersion = "0.4.0";
+const serverVersion = "0.4.1";
 const collaboration = new Collaboration(workspace);
 const session = randomUUID();
 let client: string | undefined;
@@ -65,20 +73,22 @@ serveStdio(() => {
   workspace.startWatching();
 
   function tool<I extends z.ZodObject, O extends z.ZodObject>(
-    name: string, description: string, inputSchema: I, outputSchema: O, run: (args: z.output<I>) => object, readOnly = true,
+    name: string, description: string, inputSchema: I, outputSchema: O, run: (args: z.output<I>) => object | Promise<object>, readOnly = true,
   ) {
+    if (!exposesTool(profile, name) || !readOnly && !allowWrites) return;
     server.registerTool(name, {
       description, inputSchema: inputSchema as z.ZodObject, outputSchema: outputSchema as z.ZodObject,
       annotations: { readOnlyHint: readOnly, destructiveHint: false, openWorldHint: false },
-    }, (args) => {
+    }, (args) => traceQuery(name, async () => {
       useClient();
       const start = performance.now();
       let status: "ok" | "error" = "error";
       let errorText: string | undefined;
       let contextBytes: number | undefined;
       try {
-        const result = outputSchema.parse(run(inputSchema.parse(args))) as Record<string, unknown>;
-        const serialized = JSON.stringify(result);
+        const value = await measuredAsync("toolHandler", async () => run(inputSchema.parse(args)));
+        const result = measured("outputValidation", () => outputSchema.parse(value)) as Record<string, unknown>;
+        const serialized = measured("serialization", () => JSON.stringify(result));
         if (Buffer.byteLength(serialized) > 512 * 1024) throw new Error("Response exceeds 512 KiB. Use a smaller page or narrower scope.");
         status = "ok";
         if (name === "get_relevant_context" && typeof result.bytes === "number") contextBytes = result.bytes;
@@ -88,15 +98,17 @@ serveStdio(() => {
         errorText = containsSecret(message) ? "Tool operation failed" : message.slice(0, 220);
         throw new Error(errorText);
       } finally {
-        record("call", { tool: name, status, elapsedMs: Math.round(performance.now() - start), error: errorText, contextBytes });
+        measured("journal", () =>
+          record("call", { tool: name, status, elapsedMs: Math.round(performance.now() - start), error: errorText, contextBytes }));
       }
-    });
+    }));
   }
 
   tool("get_project_overview", "Summarize TypeScript files, symbols, relationship types, imported packages, and detected module cycles.", noArgs,
     z.object({ name: z.string(), index: indexStatus, fileCount: count, symbolCount: count, relationCount: count }).passthrough(),
-        () => {
-      const result = overview(workspace.refresh(), workspace.status);
+    async () => {
+      const index = await workspace.query();
+      const result = measured("queryWork", () => overview(index, workspace.status));
       return {
         ...result,
         folderCount: result.folders.length, folders: result.folders.slice(0, 24),
@@ -106,27 +118,32 @@ serveStdio(() => {
 
   tool("search_symbols", "Search compiler-resolved declarations in the current project. Returns paginated symbol IDs.", z.object({
     query: text.optional(), folder: text.optional(), kind: text.optional(), ...pagination,
-  }), pageOf(symbol), (args) => searchSymbols(workspace.refresh(), args));
+  }), pageOf(symbol), async (args) => {
+    const index = await workspace.query();
+    return { ...measured("queryWork", () => searchSymbols(index, args)), index: {
+      revision: workspace.status.revision, fingerprint: index.snapshot.fingerprint, freshness: workspace.status.freshness,
+    } };
+  });
 
   tool("get_symbol_details", "Find an indexed symbol or file by ID. A short source excerpt is available on request.", z.object({
     id: text, includeCode: z.boolean().optional(), startLine: z.number().int().positive().optional(),
-  }), symbol, ({ id, includeCode, startLine }) => nodeDetails(workspace.refresh(), id, includeCode, startLine));
+  }), symbol, async ({ id, includeCode, startLine }) => nodeDetails(await workspace.query(), id, includeCode, startLine));
 
   for (const direction of ["out", "in"] as const) {
     tool(direction === "out" ? "get_dependencies" : "get_dependents",
       "Trace compiler-confirmed " + (direction === "out" ? "outgoing dependencies" : "incoming dependents") + " from an indexed file or symbol ID.",
       dependencyInput, pageOf(trail).extend({ id: z.string(), direction: z.enum(["in", "out"]) }),
-      (query) => dependencies(workspace.refresh(), query, direction));
+      async (query) => dependencies(await workspace.query(), query, direction));
   }
 
   tool("analyze_change_impact", "Find TypeScript references and downstream evidence before changing a shared symbol.", z.object({
     symbol: z.string().trim().min(1).max(200), file: text.optional(), line: z.number().int().positive().optional(),
-    depth: z.number().int().min(0).max(5).optional(), includeDiagnostics: z.boolean().optional(), ...pagination,
+    depth: z.number().int().min(0).max(5).optional(), includeDiagnostics: z.boolean().optional(), changeKind: z.enum(changeKinds).optional(), ...pagination,
   }), z.object({
     target: location.extend({ symbol: z.string() }), directFileCount: count, direct: z.array(impactFile),
     indirectFileCount: count, indirect: z.array(z.object({ file: z.string(), chain: z.array(importEvidence) })),
     relatedSymbols: pageOf(trail),
-  }).passthrough(), (args) => inspectImpact(workspace.refresh(), args));
+  }).passthrough(), async (args) => inspectImpact(await workspace.query(), args));
 
   tool("get_changed_files", "List tracked file changes and branch transitions observed since the MCP process started.", z.object(pagination),
     pageOf(z.object({ path: z.string(), kind: z.string(), revision: count, author: z.literal("unknown") }).passthrough()),
@@ -134,11 +151,14 @@ serveStdio(() => {
 
   tool("validate_changes", "Check current TypeScript pre-emit diagnostics without running project scripts.", noArgs, z.object({
     passed: z.boolean(), errorCount: count, diagnosticCount: count, diagnostics: z.array(diagnostic),
-  }).passthrough(), () => checkProject(workspace.refresh().project));
+  }).passthrough(), async () => {
+    const index = await workspace.query();
+    return measured("diagnostics", () => checkProject(index.project));
+  });
 
   tool("get_index_status", "Read the current index revision, freshness and file watcher status.", noArgs, indexStatus,
-        () => {
-      try { workspace.refresh(); } catch { /* Return the captured index error. */ }
+    async () => {
+      try { await workspace.query(); } catch { /* Return the captured index error. */ }
       return workspace.status;
     });
 
@@ -162,7 +182,8 @@ serveStdio(() => {
       };
     });
 
-  registerCollaboration(tool, collaboration, () => ({ channel: "mcp", label: client ?? "unknown-client" }), allowWrites);
+  registerCollaboration(tool, collaboration, () => ({ channel: "mcp", label: client ?? "unknown-client", session }),
+    allowWrites && profile !== "essential", profile);
   registerAnalysis(tool, workspace, collaboration);
   return server;
 });

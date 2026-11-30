@@ -5,7 +5,7 @@ const outlet = document.querySelector("#view");
 const notice = document.querySelector("#notice");
 const state = {
   view: "map", data: null, mode: "files", node: undefined, query: "", folder: "",
-  impactQuery: "", impactId: "", impact: null, impactRevision: 0,
+  impactQuery: "", impactId: "", impact: null, impactRevision: 0, impactKind: "", impactView: "priority", impactMs: 0,
   diff: null, sourceLine: undefined, message: "",
   mapOffset: 0, mapDepth: 1, mapKind: "", mapScope: "project", progress: null,
 };
@@ -78,12 +78,17 @@ function paintStatus(status) {
   const control = document.querySelector("#analysis-control");
   indicator.dataset.state = status.state;
   const phase = { discovery: "범위 확인", compiler: "컴파일러 분석", relations: "관계 분석", save: "인덱스 저장" }[status.stage];
-  indicator.textContent = { ready: "인덱스 최신", stale: "갱신 대기", indexing: phase ?? "분석 중", error: "인덱스 오류", paused: "일시 중지" }[status.state];
+  const freshness = status.freshness?.state;
+  const freshnessLabel = { Fresh: "인덱스 최신", Updating: phase ?? "입력 확인 중", Stale: "이전 인덱스", Unavailable: "인덱스 없음" };
+  indicator.textContent = status.state === "paused" ? "일시 중지" : freshnessLabel[freshness] ??
+    { ready: "인덱스 최신", stale: "갱신 대기", indexing: phase ?? "분석 중", error: "인덱스 오류" }[status.state];
+  indicator.title = status.freshness?.verifiedAt ? "마지막 입력 확인 " + time(status.freshness.verifiedAt) : "";
   control.textContent = status.state === "paused" ? "분석 재개" : "분석 일시 중지";
   control.hidden = status.state === "error";
   notice.hidden = !state.message && !["error", "stale"].includes(status.state);
   notice.dataset.state = status.state;
-  notice.textContent = state.message || (status.state === "error" ? status.error : "소스가 변경되었습니다. 이전 분석 결과를 표시하는 중입니다.");
+  notice.textContent = state.message || (status.state === "error" ? status.error + " 프로젝트 설정을 확인한 뒤 다시 시도하세요." :
+    "소스 변경을 확인하고 있습니다. 표시된 결과는 이전 인덱스에 해당합니다.");
 }
 
 async function refresh(force = false) {
@@ -356,27 +361,66 @@ async function impact() {
   }
   if (matches.items.some(({ id }) => id === state.impactId)) select.value = state.impactId;
   select.addEventListener("change", () => { state.impactId = select.value; state.impact = null; void render(); });
-  const run = button("영향 분석 실행", async () => {
+  const kind = element("select");
+  kind.setAttribute("aria-label", "변경 유형");
+  const types = { "": "변경 유형 · 일반", rename: "이름", signature: "시그니처", parameters: "매개변수", "return-type": "반환 타입",
+    interface: "인터페이스", body: "본문", unit: "데이터 단위", behavior: "동작 의미", dependency: "새 의존 관계" };
+  for (const [value, label] of Object.entries(types)) {
+    const option = element("option", "", label);
+    option.value = value;
+    kind.append(option);
+  }
+  kind.value = state.impactKind;
+  kind.addEventListener("change", () => { state.impactKind = kind.value; state.impact = null; void render(); });
+  const runImpact = async (offset = 0) => {
     const target = matches.items.find(({ id }) => id === select.value);
     if (!target) return;
     run.disabled = true;
     try {
       state.impactId = target.id;
-      state.impact = await request("impact", { symbol: target.name, file: target.file, line: target.line, includeDiagnostics: true });
+      const start = performance.now();
+      state.impact = await request("impact", { symbol: target.name, file: target.file, line: target.line,
+        changeKind: state.impactKind || undefined, includeDiagnostics: true, offset, limit: 30 });
+      state.impactMs = Math.round(performance.now() - start);
       state.impactRevision = state.data.status.revision;
       state.message = "";
     } catch (error) { state.message = error.message; }
     void render();
-  }, "primary");
+  };
+  const run = button("영향 분석 실행", () => runImpact(), "primary");
   run.disabled = !matches.items.length;
   const form = searchForm(state.impactQuery, "심볼 이름 검색", (query) => { state.impactQuery = query; state.impact = null; void render(); });
   const result = state.impact;
-  const content = [card("변경할 심볼", form, group("div", "row", select, run),
+  const content = [card("변경할 심볼", form, group("div", "row", select, kind, run),
     element("p", "kicker", "검색 결과 " + matches.total + "개 중 " + matches.items.length + "개"))];
   if (result) {
     const stale = state.impactRevision !== state.data.status.revision;
     content.push(group("div", "row", element("span", "chip", result.target.file + ":" + result.target.line),
+      element("span", "small muted", state.impactMs + " ms"),
       stale && element("span", "warning", "이전 인덱스의 분석 결과")));
+    if (result.ranking) {
+      const { priority, candidates, candidateCount } = result.ranking;
+      const labels = { "compiler-error": "컴파일 오류", "symbol-reference": "심볼 참조", "type-use": "타입 사용", call: "호출",
+        "return-value-used": "반환값 사용", "module-path": "모듈 경로", "shared-barrel": "공유 진입점 경유",
+        "related-test": "관련 테스트", uncertain: "정적 확인 한계" };
+      const ways = [["priority", "우선 검토 " + priority.length], ["candidates", "전체 후보 " + candidateCount]].map(([key, label]) => {
+        const control = button(label, () => { state.impactView = key; void render(); });
+        control.setAttribute("aria-pressed", String(state.impactView === key));
+        return control;
+      });
+      const rows = (state.impactView === "priority" ? priority : candidates).map(({ file, evidence, path }) => {
+        const position = evidence.find(({ location }) => location?.file === file)?.location;
+        return group("div", "trace-card", element("strong", "path", file),
+          element("span", "small muted", evidence.map(({ reason }) => labels[reason]).join(" · ")),
+          path.length && element("span", "small path", path.map(({ file, line, imports }) => file + ":" + line + " → " + imports).join(" · ")),
+          position && button("근거 코드 보기", () => openLocation(file, position.line)));
+      });
+      const next = result.offset + result.limit;
+      const pager = state.impactView === "candidates" && group("div", "row",
+        result.offset > 0 && button("이전 후보", () => runImpact(Math.max(0, result.offset - result.limit))),
+        next < candidateCount && button("다음 후보", () => runImpact(next)));
+      content.push(card("영향 후보", group("div", "row", ...ways), list(rows, "이 범위에서 확인한 후보가 없습니다."), pager));
+    }
     const direct = result.direct.map(({ file, references, referenceCount }) => group("div", "trace-card",
       element("strong", "", file), element("span", "path", referenceCount + "개 참조 · " + references.map(({ line, column }) => line + ":" + column).join(", "))));
     const indirect = result.indirect.map(({ file, chain }) => group("div", "trace-card", element("strong", "", file), element("span", "path",

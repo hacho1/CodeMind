@@ -9,12 +9,14 @@ import { canonical } from "./project.ts";
 import { containsSecret } from "./project-store.ts";
 import { contentHash } from "./relations.ts";
 import { agentActivity, localStatePath } from "./state.ts";
+import { toolProfiles, type ToolProfile } from "./tool-profiles.ts";
 
 export const bridgeAgent = z.enum(["codex", "claude-code", "antigravity"]);
 type Agent = z.output<typeof bridgeAgent>;
 type AgentEntry = { command: string; args: string[]; cwd?: string; type?: string };
 type Document = { mcpServers?: Record<string, unknown>; mcp_servers?: Record<string, unknown>; [key: string]: unknown };
-export const bridgePreview = z.object({ agent: bridgeAgent, action: z.enum(["register", "remove"]), writes: z.boolean().optional() }).strict();
+export const bridgePreview = z.object({ agent: bridgeAgent, action: z.enum(["register", "update", "remove"]),
+  writes: z.boolean().optional(), profile: z.enum(toolProfiles).optional() }).strict();
 export const bridgeApply = bridgePreview.extend({ expectation: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
 
 const adapter = {
@@ -77,10 +79,11 @@ function loadConfig(root: string, agent: Agent) {
 }
 
 function trimmedPath(path: string) { return path.replaceAll("\\", "/"); }
-function makeEntry(root: string, serverEntry: string, agent: Agent, writes: boolean): AgentEntry {
+function makeEntry(root: string, serverEntry: string, agent: Agent, writes: boolean, profile: ToolProfile = "full"): AgentEntry {
   return {
     command: trimmedPath(process.execPath),
-    args: [trimmedPath(serverEntry), trimmedPath(root), ...(writes ? ["--allow-writes"] : [])],
+    args: [trimmedPath(serverEntry), trimmedPath(root), ...(profile !== "full" ? ["--profile=" + profile] : []),
+      ...(writes && profile !== "essential" ? ["--allow-writes"] : [])],
     ...(agent === "codex" ? { cwd: trimmedPath(root) } : {}),
     ...(agent === "claude-code" ? { type: "stdio" } : {}),
   };
@@ -110,18 +113,24 @@ function managed(root: string, agent: Agent, entry: unknown) {
 
 function validateEntry(root: string, raw: unknown) {
   const parsed = entrySchema.safeParse(raw);
-  if (!parsed.success) return { valid: false, writeTools: false };
+  if (!parsed.success) return { valid: false, writeTools: false, profile: null };
   const entry = parsed.data;
   const cwd = entry.cwd ? resolve(root, entry.cwd) : root;
   const command = entry.command.split(/[\\/]/).at(-1)?.toLowerCase();
+  const extra = entry.args.slice(2);
+  const selected = extra.filter((flag) => flag.startsWith("--profile="));
+  const profile = z.enum(toolProfiles).safeParse(selected[0]?.slice("--profile=".length) ?? "full");
   try {
     return {
       valid: (command === "node" || command === "node.exe") && (!isAbsolute(entry.command) || existsSync(entry.command)) &&
+        profile.success && selected.length < 2 && new Set(extra).size === extra.length &&
+        extra.every((flag) => flag === "--allow-writes" || selected.includes(flag)) &&
         entry.args.length >= 2 && /(?:^|[\\/])server\.(?:ts|js)$/.test(entry.args[0]) && existsSync(resolve(cwd, entry.args[0])) &&
         canonical(realpathSync(resolve(cwd, entry.args[1]))) === canonical(root),
-      writeTools: entry.args.includes("--allow-writes"),
+      writeTools: profile.success && profile.data !== "essential" && entry.args.includes("--allow-writes"),
+      profile: profile.success ? profile.data : null,
     };
-  } catch { return { valid: false, writeTools: false }; }
+  } catch { return { valid: false, writeTools: false, profile: null }; }
 }
 
 function credentialConfigured(document: unknown): boolean {
@@ -135,14 +144,15 @@ function credentialConfigured(document: unknown): boolean {
 }
 
 function mutation(root: string, serverEntry: string, input: z.output<typeof bridgePreview>) {
-  const { agent, action, writes = false } = input;
+  const { agent, action, writes = false, profile = "full" } = input;
   const previous = loadConfig(root, agent);
   if (containsSecret(previous.text) || credentialConfigured(previous.parsed)) {
     throw new Error("This file contains credentials. Use the copyable entry and edit it in the agent.");
   }
   if (action === "register" && previous.entry !== undefined) throw new Error("A CodeMind entry already exists and was preserved.");
   if (action === "remove" && !managed(root, agent, previous.entry)) throw new Error("Only an unchanged entry registered by this dashboard may be removed.");
-  const entry = makeEntry(root, serverEntry, agent, writes);
+  if (action === "update" && !managed(root, agent, previous.entry)) throw new Error("Only an unchanged entry registered by this dashboard may be updated.");
+  const entry = makeEntry(root, serverEntry, agent, writes, profile);
   const snippet = displayEntry(agent, (action === "remove" ? entrySchema.parse(previous.entry) : entry));
   let content;
   if (adapter[agent].format === "toml") {
@@ -151,12 +161,13 @@ function mutation(root: string, serverEntry: string, input: z.output<typeof brid
       const start = previous.text.indexOf(tomlStart + "\n");
       const end = previous.text.indexOf(tomlEnd + "\n", start);
       if (start < 0 || end < 0) throw new Error("The registered TOML block changed.");
-      content = previous.text.slice(0, start) + previous.text.slice(end + tomlEnd.length + 1);
+      content = previous.text.slice(0, start) + (action === "update" ? tomlStart + "\n" + snippet + "\n" + tomlEnd + "\n" : "") +
+        previous.text.slice(end + tomlEnd.length + 1);
     }
     parseToml(content);
   } else {
     const servers = { ...previous.parsed.mcpServers };
-    if (action === "register") servers.codemind = entry;
+    if (action !== "remove") servers.codemind = entry;
     else delete servers.codemind;
     content = JSON.stringify({ ...previous.parsed, mcpServers: servers }, null, 2) + "\n";
   }
@@ -169,7 +180,7 @@ function mutation(root: string, serverEntry: string, input: z.output<typeof brid
 export function previewRegistration(root: string, serverEntry: string, input: z.output<typeof bridgePreview>) {
   const plan = mutation(root, serverEntry, input);
   return { path: adapter[input.agent].file, action: input.action, backup: plan.previous.present, entry: plan.snippet,
-    expectation: plan.expectation, change: input.action === "register" ? "Add one CodeMind entry" : "Remove the dashboard-managed CodeMind entry" };
+    expectation: plan.expectation, change: { register: "CodeMind 서버 등록", update: "CodeMind 연결 설정 갱신", remove: "CodeMind 등록 해제" }[input.action] };
 }
 
 export function applyRegistration(local: Collaboration, root: string, serverEntry: string, input: z.output<typeof bridgeApply>) {
@@ -191,11 +202,11 @@ export function applyRegistration(local: Collaboration, root: string, serverEntr
         renameSync(temp, file);
       } finally { rmSync(temp, { force: true }); }
     }
-    if (input.action === "register") {
+    if (input.action !== "remove") {
       const installed = loadConfig(root, input.agent).entry;
       writeFileSync(receiptPath(root, input.agent, true)!, JSON.stringify({ hash: contentHash(JSON.stringify(installed)) }));
     }
-    return { registered: input.action === "register", path: adapter[input.agent].file, backup };
+    return { registered: input.action !== "remove", path: adapter[input.agent].file, backup };
   });
 }
 
@@ -203,7 +214,7 @@ export function hub(local: Collaboration, root: string, serverEntry: string) {
   const activity = agentActivity(root);
   const tasks = local.tasks({ limit: 30 }).items;
   const profiles = bridgeAgent.options.map((agent) => {
-    let configuration = { registered: false, valid: false, managed: false, writeTools: false, error: null as string | null };
+    let configuration = { registered: false, valid: false, managed: false, writeTools: false, profile: null as ToolProfile | null, error: null as string | null };
     try {
       const loaded = loadConfig(root, agent);
       configuration = {

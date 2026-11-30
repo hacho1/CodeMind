@@ -2,9 +2,9 @@
 
 **Understand. Connect. Verify.**
 
-CodeMind 0.4는 TypeScript 프로젝트의 코드 관계와 변경 영향을 분석하고, 프로젝트가 선언한 아키텍처 규칙을 실제 참조에 대조한다. 로컬 대시보드와 공통 MCP 서버에서 같은 인덱스를 확인한다. 에이전트가 바뀌면 현재 Git 변경과 남은 작업을 인수인계 기록에서 확인할 수 있다.
+CodeMind 0.4.1은 TypeScript 프로젝트의 코드 관계와 변경 영향을 분석하고, 사용자가 선언한 아키텍처 규칙을 실제 참조에 대조한다. 변경 후보를 컴파일 오류, 호출, 반환값 사용, 타입 참조 등의 근거로 정렬한다. 로컬 MCP로 프로젝트 규칙, Git 변경과 남은 작업을 공유해 다음 에이전트가 이어서 작업할 수 있다.
 
-[0.4 실측 성능과 정확도](docs/PERFORMANCE.md) · [0.3 검증 결과](docs/0.3_VALIDATION.md) · [2차 실험](docs/BENCHMARK.md) · [첫 Codex 비교](docs/pilot.md)
+[0.4.1 검증 결과](docs/0.4.1_VALIDATION.md) · [0.4 실측 기록](docs/PERFORMANCE.md) · [0.3 검증 결과](docs/0.3_VALIDATION.md) · [이전 비교 실험](docs/BENCHMARK.md)
 
 ## 실행
 
@@ -20,17 +20,17 @@ npm.cmd start -- D:/CodeMind --test test/codemind.test.mjs --test test/phase2.te
 
 - **Overview**에서 인덱스, 패키지 참조, 모듈 순환, 최근 변경 및 보고서 상태를 본다.
 - **Code Map**에서 폴더를 필터링하고 파일·심볼을 전환한다. 현재 변경과 선택한 작업의 대상을 그래프에서 확인할 수 있다.
-- **Impact Analysis**에서 변경할 심볼을 선택하고 참조 위치와 영향 경로를 확인한다.
+- **Impact Analysis**에서 심볼과 변경 유형을 선택한 뒤 우선 검토와 전체 후보를 전환하고 근거 위치를 확인한다.
 - **Live Changes**에서 감지된 파일과 브랜치 변화, 변경 전후 Diff, 심볼 및 관계 변화를 본다.
 - **Change Guardian**에서 수정 전 기준점을 저장하고, 이후 새 진단과 기존 진단을 비교한다. 테스트는 화면에 표시된 검증 범위를 승인한 경우에 실행한다.
-- **Architecture Guardian**에서 루트 `codemind.rules.json`을 읽고 실제 위반의 경로와 코드 위치를 확인한다. 기준점과 비교하면 새 위반과 해결된 위반을 볼 수 있다. [규칙 예제와 스키마](docs/ARCHITECTURE_RULES.md)
+- **Architecture Guardian**에서 루트 `codemind.rules.json`을 실제 의존 관계와 대조한다. 기준점과 비교해 새로 생긴 위반, 기존 위반, 해결된 위반을 확인한다. [규칙 예제와 스키마](docs/ARCHITECTURE_RULES.md)
 - **Change Inspector**에서 공개 선언, 참조 관계, 순환, 규칙 위반, Guardian의 확인 범위를 살펴본다.
 - **Performance**에서 컴파일러 설정, 분석에서 제외된 소스, 마지막 갱신 시간, 저장 인덱스의 크기를 확인한다. 헤더에서 분석을 일시 중지하고 재개할 수 있다.
 - **Agent Hub**에서 Codex, Claude Code, Antigravity의 프로젝트 설정과 관측된 도구 호출을 확인한다. 설정을 복사하거나 미리보기와 백업을 거쳐 적용할 수 있다.
 - **Project Memory**에서 규칙, 결정, 알려진 문제를 검색하고 실제 Guardian 결과를 첨부한다.
 - **Task Center**에서 목표, 담당자, 진행 상태, 예상 대상, Git 변경 및 작업 중첩 여부를 확인한다.
 - **Handoff Center**에서 완료·남은 단계, 현재 근거와 저장 당시 기준점, 수신 에이전트의 수락 상태를 확인한다.
-- **Context Inspector**에서 반환된 코드와 선택 근거, 제외 건수, JSON 바이트, 실제 MCP 호출을 확인한다.
+- **Context Inspector**에서 요약·근거·코드 수준을 선택하고 근거, 제외 건수, 실제 조회 시간과 JSON 바이트를 확인한다.
 
 ## 에이전트 연결
 
@@ -40,7 +40,11 @@ npm.cmd start -- D:/CodeMind --test test/codemind.test.mjs --test test/phase2.te
 npm.cmd run codex:self
 ```
 
-세 에이전트에 같은 로컬 STDIO 서버를 연결한다. MCP는 기본 조회 전용이며 `--allow-writes`로 SQLite 작업 기록을 허용할 수 있다. 프로젝트 설정 및 독립형 CLI에 관한 절차는 [MCP 설정](docs/MCP_SETUP.md)에서 확인한다.
+MCP는 기본 Full 조회 전용이다. 분석 중심의 Essential과 작업 중심의 Collaboration을 선택할 수 있다. Collaboration 또는 Full에서 `--allow-writes`로 작업 기록과 인수인계를 활성화한다. 변경을 적용한 후 에이전트를 다시 연결한다. [MCP 프로필 및 설정](docs/MCP_SETUP.md)
+
+```powershell
+node dist/server.js D:/CodeMind --profile=essential
+```
 
 ## 검증 재현
 
@@ -50,6 +54,8 @@ npm.cmd test
 npm.cmd run build
 npm.cmd run test:ui
 npm.cmd run bench:analysis
+node bench/impact-ranking.mjs
+node bench/guardian-demo.mjs
 npm.cmd run bench:context
 npm.cmd run bench:performance
 ```

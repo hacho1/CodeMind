@@ -257,6 +257,16 @@ export function collaborationViews({ request, render, refresh, navigate, state, 
   async function context() {
     if (draft.contextInput && !draft.context) draft.context = await call("context", draft.contextInput);
     const last = draft.contextInput ?? {};
+    const levels = { summary: "요약", evidence: "근거", source: "코드", legacy: "기존 응답" };
+    const level = element("select");
+    level.name = "level";
+    level.setAttribute("aria-label", "응답 수준");
+    for (const [id, label] of Object.entries(levels)) {
+      const option = element("option", "", label);
+      option.value = id;
+      level.append(option);
+    }
+    level.value = last.level ?? "legacy";
     const include = element("input");
     include.type = "checkbox";
     include.name = "includeCode";
@@ -267,10 +277,12 @@ export function collaborationViews({ request, render, refresh, navigate, state, 
       input("file", "프로젝트 상대 경로", last.file),
       input("max", "최대 JSON 바이트", last.maxBytes ?? 8500, { type: "number", minimum: 1024, maximum: 24000 }),
       input("depth", "탐색 깊이", last.depth ?? 2, { type: "number", minimum: 0, maximum: 4 }),
+      group("label", "row", element("span", "", "응답 수준"), level),
       group("label", "row", include, element("span", "", "제한된 코드 발췌 포함")),
     ], async (data) => {
       draft.contextInput = { query: optional(data.query), symbol: optional(data.symbol), file: optional(data.file),
-        taskId: last.taskId, maxBytes: Number(data.max), depth: Number(data.depth), includeCode: data.includeCode === "on" };
+        taskId: last.taskId, maxBytes: Number(data.max), depth: Number(data.depth), includeCode: data.includeCode === "on",
+        level: data.level === "legacy" ? undefined : data.level };
       draft.context = await call("context", draft.contextInput);
       await render();
     });
@@ -279,10 +291,17 @@ export function collaborationViews({ request, render, refresh, navigate, state, 
       group("div", "row", element("span", "chip", result.bytes.toLocaleString() + " / " + result.maxBytes.toLocaleString() + " B"),
         element("span", "chip", result.items.length + " / " + result.total + "개 후보"),
         element("span", result.index.revision === state.data.status.revision ? "small muted" : "small warning", "인덱스 " + result.index.revision)),
+      result.packet && group("div", "row", element("span", "chip", levels[result.packet.level]),
+        element("span", "small muted", result.packet.elapsedMs + " ms · " + (result.packet.duplicate ? "앞서 조회한 패킷" : "새 패킷")),
+        element("code", "small path", result.packet.fingerprint.slice(0, 12))),
       element("p", "small muted", "중복 " + result.excluded.duplicate + " · 범위 밖 " + result.excluded.outsideScope +
         " · 낮은 관련도 " + result.excluded.lowerRelevance + " · 생략된 발췌 " + result.excluded.contentOmitted + " · 다음 페이지 " + result.excluded.deferred),
       list(result.items.map((item) => group("div", "stack",
         group("div", "split", element("strong", "wrap", item.name), element("span", "chip", item.evidence)),
+        item.symbol && element("span", "path small", item.symbol.name + (item.relation ? " · " + item.relation : "")),
+        item.signature && element("code", "path small", item.signature),
+        item.path?.length && element("span", "small path", item.path.map(({ file, line, imports }) => file + ":" + line +
+          (imports ? " → " + imports : "")).join(" · ")),
         element("span", item.review ? "warning small" : "muted small", item.reason + (item.review ? " · 현재 코드와 대조 필요" : "")),
         item.snippet && element("pre", "output", item.snippet),
         item.location && button("Code Map에서 열기", () => {
@@ -292,6 +311,11 @@ export function collaborationViews({ request, render, refresh, navigate, state, 
       result.nextOffset !== null && action("다음 페이지", async () => {
         draft.context = await call("context", { ...draft.contextInput, offset: result.nextOffset, expectedFingerprint: result.index.fingerprint });
         await render();
+      }),
+      result.packet?.nextLevel && action(levels[result.packet.nextLevel] + " 더 보기", async () => {
+        draft.contextInput = { ...draft.contextInput, level: result.packet.nextLevel };
+        draft.context = await call("context", { ...draft.contextInput, expectedFingerprint: result.index.fingerprint });
+        await render();
       })) : card("전달 컨텍스트", element("p", "muted", "대상 파일 또는 심볼을 지정해 관련 근거를 확인하세요."));
     return group("div", "columns", card("선별 범위", last.taskId && element("span", "chip", "선택한 작업에 연결됨"), query), resultPanel);
   }
@@ -299,15 +323,27 @@ export function collaborationViews({ request, render, refresh, navigate, state, 
   async function agents(existing) {
     const hub = await request("collab_agents");
     const profiles = hub.profiles.map((profile) => {
+      const config = profile.configuration;
       const writes = element("input");
       writes.type = "checkbox";
       const selected = draft.preview?.agent === profile.id ? draft.preview : null;
-      const prepare = (operation) => action(operation === "register" ? "등록 미리보기" : "해제 미리보기", async () => {
-        const input = { agent: profile.id, action: operation, writes: writes.checked };
+      const toolProfile = element("select");
+      toolProfile.setAttribute("aria-label", "MCP 도구 프로필");
+      for (const [id, label] of Object.entries({ essential: "Essential", collaboration: "Collaboration", full: "Full" })) {
+        const option = element("option", "", label);
+        option.value = id;
+        toolProfile.append(option);
+      }
+      toolProfile.value = selected?.profile ?? config.profile ?? "full";
+      writes.checked = selected?.writes ?? config.writeTools;
+      const toggleWrites = () => { writes.disabled = toolProfile.value === "essential"; };
+      toolProfile.addEventListener("change", toggleWrites);
+      toggleWrites();
+      const prepare = (operation) => action({ register: "등록 미리보기", update: "프로필 변경 미리보기", remove: "해제 미리보기" }[operation], async () => {
+        const input = { agent: profile.id, action: operation, profile: toolProfile.value, writes: writes.checked && !writes.disabled };
         draft.preview = { ...input, ...(await call("setup_preview", input)) };
         await render();
       });
-      const config = profile.configuration;
       const guide = element("a", "small", "공식 설정 문서");
       guide.href = profile.docs;
       guide.target = "_blank";
@@ -315,6 +351,7 @@ export function collaborationViews({ request, render, refresh, navigate, state, 
       return card(profile.name,
         group("div", "row", element("span", "chip", profile.installed ? "설치 감지" : "설치 미감지"),
           element("span", "chip", config.registered ? "프로젝트 등록됨" : "프로젝트 미등록"),
+          config.profile && element("span", "chip", config.profile),
           profile.connected && element("span", "chip success", "실제 호출 확인")),
         element("span", "path", profile.configPath),
         element("p", config.error ? "error small" : "muted small", config.error ??
@@ -325,14 +362,17 @@ export function collaborationViews({ request, render, refresh, navigate, state, 
         profile.recentTask && element("span", "small muted", "작업 " + profile.recentTask.title),
         disclosure("설정과 등록", element("pre", "output", profile.snippet),
           group("div", "row", action("설정 복사", () => navigator.clipboard.writeText(profile.snippet)), guide),
-          !config.registered && group("label", "row", writes, element("span", "small", "작업·인수인계 쓰기 허용")),
-          !config.registered && prepare("register"), config.managed && prepare("remove")),
+          (!config.registered || config.managed) && group("label", "row", element("span", "small", "MCP 도구 프로필"), toolProfile),
+          (!config.registered || config.managed) && group("label", "row", writes, element("span", "small", "작업·인수인계 쓰기 허용")),
+          !config.registered && prepare("register"), config.managed && prepare("update"), config.managed && prepare("remove"),
+          element("p", "small muted", "프로필 변경 후 에이전트의 MCP를 다시 연결하거나 새 세션을 여세요.")),
         selected && group("div", "stack setup-preview",
           element("p", "small warning", selected.change + " · " + selected.path),
           element("p", "small muted", selected.backup ? "적용 전 현재 설정을 로컬에 백업합니다." : "새 프로젝트 설정 파일을 작성합니다."),
           element("pre", "output", selected.entry),
           group("div", "row", action("이 변경 적용", async () => {
-            await call("setup_apply", { agent: selected.agent, action: selected.action, writes: selected.writes, expectation: selected.expectation });
+            await call("setup_apply", { agent: selected.agent, action: selected.action, profile: selected.profile,
+              writes: selected.writes, expectation: selected.expectation });
             draft.preview = null;
             await refresh(true);
           }, "primary"), button("미리보기 닫기", () => { draft.preview = null; void render(); }))));

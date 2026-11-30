@@ -1,5 +1,6 @@
 import { basename, posix } from "node:path";
 import { analyzeProjectImpact, type ImpactQuery } from "./impact.ts";
+import { rankImpact } from "./impact-ranking.ts";
 import { endpoints, fileId, matchesRelation, traceRelations, type CodeGraph, type Relation, type SymbolNode } from "./relations.ts";
 import { checkProject } from "./project.ts";
 import { containsSecret } from "./project-store.ts";
@@ -102,8 +103,12 @@ export function dependencies(
   return { id: node.id, direction, ...page(traceRelations(edges, node.id, direction, query.depth ?? 2, query.kind), query) };
 }
 
-export function inspectImpact(index: IndexState, query: ImpactQuery) {
-  const result = analyzeProjectImpact(index.project, query, index.graph.local, index.graph);
+export function inspectImpact(index: IndexState, query: ImpactQuery, withRanking = true) {
+  const full = analyzeProjectImpact(index.project, withRanking ? { ...query, offset: 0, limit: Infinity } : query, index.graph.local, index.graph);
+  const offset = query.offset ?? 0;
+  const limit = query.limit ?? 40;
+  const result = withRanking ? { ...full, offset, limit, direct: full.direct.slice(offset, offset + limit),
+    indirect: full.indirect.slice(offset, offset + limit) } : full;
   const target = index.graph.symbols.find((node) => node.file === result.target.file && node.name === result.target.symbol &&
     node.line === result.target.line && node.column === result.target.column);
   const chain = target ? traceRelations(index.graph.relations, target.id, "in", query.depth ?? 3) : [];
@@ -112,13 +117,15 @@ export function inspectImpact(index: IndexState, query: ImpactQuery) {
     return symbol ? [[symbol.file, { symbol: symbol.qualifiedName, chain }] as const] : [];
   }));
   const edges = target ? endpoints(index.graph.relations).in.get(target.id) ?? [] : [];
-  const relevant = new Set([result.target.file, ...result.direct.map(({ file }) => file), ...result.indirect.map(({ file }) => file)]);
+  const relevant = new Set([full.target.file, ...full.direct.map(({ file }) => file), ...full.indirect.map(({ file }) => file)]);
+  const errors = query.includeDiagnostics ? checkProject(index.project, Infinity).diagnostics
+    .filter(({ category, location }) => category === "error" && location && relevant.has(location.file)) : [];
   return { ...result, relatedSymbols: page(chain.filter(({ id }) => id.startsWith("symbol:")), query),
     index: { fingerprint: index.snapshot.fingerprint, branch: index.snapshot.branch, commit: index.snapshot.commit ?? null },
+    ...(withRanking ? { ranking: rankImpact(index, full, query, edges, errors.flatMap(({ location }) => location ? [location] : [])) } : {}),
     findings: {
       diagnosticsChecked: query.includeDiagnostics === true,
-      confirmedErrors: query.includeDiagnostics ? checkProject(index.project, Infinity).diagnostics
-        .filter(({ category, location }) => category === "error" && location && relevant.has(location.file)).slice(0, 20) : [],
+      confirmedErrors: errors.slice(0, 20),
       direct: result.direct.map((item) => ({ ...item, relations: [...new Set(edges.filter(({ file }) => file === item.file)
         .map(({ kind, use }) => use === "type" ? "type-reference" : kind))] })),
       indirect: result.indirect.filter(({ file }) => related.has(file)).map((item) => ({ ...item, ...related.get(item.file) })),

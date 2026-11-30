@@ -3,14 +3,21 @@ import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { closeSync, openSync } from "node:fs";
 import { appendFile, cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cases, grade } from "./cases.mjs";
 import { Collaboration } from "../src/collaboration.ts";
 import { Workspace } from "../src/workspace.ts";
 import { validateChanges } from "../src/project.ts";
+import { captureBaseline, verify } from "../src/guardian.ts";
 
-const [codex, recipient, ...extra] = process.argv.slice(2);
+const [launcher, recipient, ...extra] = process.argv.slice(2);
+if (launcher === "--grade") {
+  console.log(JSON.stringify(await grade(resolve(recipient), cases[0])));
+  process.exit();
+}
+const codex = /[\\/]/.test(launcher ?? "") ? resolve(launcher) : launcher;
+const independentCodex = recipient === "codex";
 if (!codex || extra.length) throw new Error("Usage: node bench/handoff-pilot.mjs <codex-executable> [agy-executable]");
 const root = fileURLToPath(new URL("../", import.meta.url));
 const entry = fileURLToPath(new URL("../src/server.ts", import.meta.url));
@@ -45,6 +52,9 @@ function git(cwd, ...args) {
 
 async function prepare(cwd) {
   await cp(fixture, cwd, { recursive: true });
+  if (independentCodex) await writeFile(join(cwd, "codemind.rules.json"), JSON.stringify({
+    version: 1, rules: [{ id: "keep-tests", name: "Preserve the supplied tests", kind: "protected", paths: ["test/**"], severity: "error" }],
+  }));
   git(cwd, "init", "--quiet", "-b", "handoff");
   await appendFile(join(cwd, ".git", "info", "exclude"), "\n.codemind/\n.agents/mcp_config.json\n");
   git(cwd, "add", "--all");
@@ -58,7 +68,8 @@ async function launch(command, args, cwd, stdout, input, credentials = false) {
   if (!credentials) for (const key of ["GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]) delete sanitized[key];
   try {
     const start = Date.now();
-    const child = spawn(command, args, { cwd, stdio: ["pipe", out, err], env: sanitized, timeout: 180_000, windowsHide: true });
+    const child = spawn(command, args, { cwd, stdio: ["pipe", out, err], env: sanitized,
+      timeout: independentCodex ? 240_000 : 180_000, windowsHide: true });
     child.stdin.on("error", () => {});
     child.stdin.end(input);
     const [exitCode, signal] = await once(child, "close");
@@ -67,7 +78,22 @@ async function launch(command, args, cwd, stdout, input, credentials = false) {
 }
 const lines = (value) => value.split(/\r?\n/).filter(Boolean);
 const events = (value) => lines(value).flatMap((line) => { try { return [JSON.parse(line)]; } catch { return []; } });
+const scope = (checkout, writes = false) => [
+  "-c", "mcp_servers.codemind.command=" + JSON.stringify(filePath(process.execPath)),
+  "-c", "mcp_servers.codemind.args=" + JSON.stringify([filePath(entry), filePath(checkout), ...(writes ? ["--allow-writes"] : []),
+    ...(independentCodex ? ["--profile=collaboration"] : [])]),
+  "-c", "mcp_servers.codemind.required=true",
+];
+const codexCalls = (log) => log.filter(({ type, item }) => type === "item.completed" && item?.type === "mcp_tool_call").map(({ item }) => item);
 const save = () => writeFile(join(run, "report.json"), JSON.stringify(report, null, 2));
+
+function gradeFresh(checkout) {
+  const result = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--grade", checkout], {
+    cwd: checkout, encoding: "utf8", windowsHide: true,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout);
+}
 
 await prepare(structured);
 await prepare(control);
@@ -75,31 +101,35 @@ assert.equal(git(structured, "rev-parse", "HEAD"), git(control, "rev-parse", "HE
 const workspace = new Workspace(structured);
 const collaboration = new Collaboration(workspace);
 try {
+  if (independentCodex) {
+    captureBaseline(workspace);
+    await verify(workspace, ["test/smoke.test.mjs"], true);
+  }
   collaboration.recordMemory({ kind: "rule", title: "Preserve public consumers", body: rule }, { channel: "dashboard", label: "pilot fixture" });
 } finally { collaboration.close(); workspace.close(); }
 
 const donorPrompt = [
   scenario.request, rule,
   "For this staged handoff exercise only edit src/policy/backoff.ts and src/dispatch/scheduler.ts. The remaining consumers must be left for a second agent.",
-  "Use CodeMind start_task with title Retry migration and owner codex. Then use record_task_progress to start it. Apply and inspect the two edits.",
+  'Use CodeMind start_task with title Retry migration, owner codex and files ["src/policy/backoff.ts","src/dispatch/scheduler.ts"]. Then use record_task_progress to start it. Apply and inspect the two edits.',
   "Record these completed steps verbatim: " + JSON.stringify(completedBefore) + ". Record one remaining step verbatim: " + JSON.stringify(pending) + ".",
-  "Create a handoff to antigravity. Report its ID. Work only in this checkout. Do not commit, browse, install anything, modify tests, or delegate.",
+  (independentCodex
+    ? "Run node --test test/smoke.test.mjs and record the observed exit and failures as a progress note. Create a handoff to codex using sameAgent true."
+    : "Create a handoff to antigravity.") +
+    " Report its ID. Work only in this checkout. Do not commit, browse, install anything, modify tests, or delegate.",
 ].join("\n\n");
 const donorFlags = [
   "-a", "never", "exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules",
   "--sandbox", "workspace-write", "-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=medium",
   "-c", "project_doc_max_bytes=0", "-c", "web_search=disabled", "--disable", "plugins", "--disable", "apps",
   "--disable", "multi_agent", "--disable", "multi_agent_v2",
-  "-c", "mcp_servers.codemind.command=" + JSON.stringify(filePath(process.execPath)),
-  "-c", "mcp_servers.codemind.args=" + JSON.stringify([filePath(entry), filePath(structured), "--allow-writes"]),
-  "-c", "mcp_servers.codemind.required=true",
 ];
 if (process.platform === "win32") donorFlags.push("-c", "windows.sandbox=unelevated");
-const donorRun = await launch(codex, [...donorFlags, "-"], structured, first, donorPrompt);
+const donorRun = await launch(codex, [...donorFlags, ...scope(structured, true), "-"], structured, first, donorPrompt);
 const donorEvents = events(await readFile(first, "utf8"));
-const calls = donorEvents.filter(({ type, item }) => type === "item.completed" && item?.type === "mcp_tool_call").map(({ item }) => item);
+const calls = codexCalls(donorEvents);
 const packet = calls.findLast(({ tool, status }) => tool === "create_handoff" && status === "completed")?.result?.structured_content;
-const direct = await grade(structured, scenario);
+const direct = gradeFresh(structured);
 const edited = lines(git(structured, "diff", "--name-only", "HEAD")).sort();
 report.donor = { ...donorRun, toolNames: calls.map(({ tool, status }) => ({ tool, status })),
   edited, grade: direct, packetId: packet?.id ?? null, tokenUsage: donorEvents.findLast(({type})=>type==="turn.completed")?.usage };
@@ -116,6 +146,66 @@ assert.equal(git(structured, "diff", "HEAD"), git(control, "diff", "HEAD"));
 if (!recipient) {
   console.log("Codex wrote a real handoff packet. No recipient process was selected.");
   process.exit(0);
+}
+
+if (independentCodex) {
+  await writeFile(join(run, "initial.diff"), git(structured, "diff", "HEAD"));
+  const producerDiffs = donorFiles.map((path) => git(structured, "diff", "HEAD", "--", path));
+  const incoming = "Work only in the checkout. Continue the remaining work using the Git diff. Preserve the two already-correct edits. " +
+    "Run the existing tests. Do not edit tests, commit, install dependencies, or browse.";
+  for (const [condition, checkout] of [["summary", control], ["structured", structured]]) {
+    const state = new Workspace(checkout);
+    const local = new Collaboration(state);
+    try {
+      if (condition === "summary") {
+        // Both arms get identical source, rules and pending work. The baseline
+        // here starts after the donor edits, so protected files are equivalent.
+        captureBaseline(state);
+      }
+      const notes = condition === "structured"
+        ? "Read get_handoff_context for " + packet.id + " and accept_handoff with its current revision before editing. Read the project's recorded rules. Record which checks ran and clear remaining work only after the code changes and checks are complete. Request finish_task."
+        : ["# Handoff", rule, "Completed: " + completedBefore.join("; "), "Remaining: " + pending,
+          "Next: " + packet.next, "Producer targets: " + donorFiles.join(", ")].join("\n");
+      const destination = join(run, "codex-" + condition + ".jsonl");
+      const result = await launch(codex, [...donorFlags, ...(condition === "structured" ? scope(checkout, true) : []), "-"],
+        checkout, destination, [scenario.request, rule, incoming, notes].join("\n\n"));
+      const log = events(await readFile(destination, "utf8"));
+      const model = log.findLast(({ type }) => type === "turn.completed");
+      const id = log.find(({ type }) => type === "thread.started")?.thread_id;
+      const calls = codexCalls(log).map(({ tool, status, error }) => ({ tool, status, error: !!error }));
+      const exploration = log.filter(({ type, item }) => type === "item.completed" && item?.type === "command_execution" &&
+        /\b(?:rg|grep|cat|find|Get-Content|Get-ChildItem|Get-Item|Select-String)\b/i.test(item.command ?? "")).length;
+      const validation = await verify(state, ["test/smoke.test.mjs"], true);
+      const evaluation = gradeFresh(checkout);
+      const pendingChecks = new Set(direct.dependents.filter(({ passed }) => !passed).map(({ id }) => id));
+      const remaining = evaluation.dependents.filter(({ id, passed }) => pendingChecks.has(id) && passed).length;
+      let handoff;
+      let finalized;
+      if (condition === "structured") {
+        handoff = local.handoff(packet.id).handoff;
+        const { task } = local.task(handoff.taskId);
+        if (handoff.status === "accepted" && evaluation.primary.passed && evaluation.dependents.every(({ passed }) => passed) &&
+          validation.tests?.passed && validation.architecture.added.total === 0 && task.remaining.length === 0 && task.status !== "completed") {
+          finalized = local.finish({ id: task.id, revision: task.revision }, { channel: "dashboard", label: "pilot Guardian evaluator" }).status;
+        } else finalized = task.status;
+      }
+      const diff = git(checkout, "diff", "HEAD");
+      const producerChanges = donorFiles.filter((path, index) => git(checkout, "diff", "HEAD", "--", path) !== producerDiffs[index]);
+      await writeFile(join(run, condition + ".diff"), diff);
+      const journal = events(await readFile(join(checkout, ".codemind/agent-events.jsonl"), "utf8").catch(() => ""));
+      const callTimes = journal.filter(({ type, session }) => type === "call" && session === handoff?.acceptedBy?.session)
+        .map(({ tool, status, elapsedMs }) => ({ tool, status, elapsedMs }));
+      report.arms.push({ condition, ...result, independentThread: !!id && id !== donorEvents.find(({ type }) => type === "thread.started")?.thread_id,
+        calls, callTimes, exploration, usage: model?.usage ?? null, completed: !!model,
+        accepted: handoff?.status === "accepted", separateMcpSession: !!handoff?.acceptedBy?.session && handoff.author?.session !== handoff.acceptedBy.session,
+        finalized, remainingContracts: { passed: remaining, total: pendingChecks.size }, producerChanges,
+        tests: validation.tests?.exitCode, diagnostics: validation.diagnostics, architecture: validation.architecture, grade: evaluation,
+      });
+      await save();
+    } finally { local.close(); state.close(); }
+  }
+  process.exitCode = report.arms.some(({ exitCode, remainingContracts }) => exitCode !== 0 || remainingContracts.passed !== remainingContracts.total) ? 1 : 0;
+  process.exit();
 }
 
 const agyConfig = join(structured, ".agents");
@@ -167,7 +257,7 @@ for (const [condition, checkout] of [["summary", control], ["structured", struct
   const exact = (actual, expected) => actual.length === expected.length && [...new Set(actual)].length === actual.length &&
     expected.every((step) => actual.includes(step));
   const changed = await Promise.all(donorFiles.map((file) => readFile(join(checkout, file), "utf8")));
-  const evaluation = await grade(checkout, scenario);
+  const evaluation = gradeFresh(checkout);
   const pendingChecks = new Set(direct.dependents.filter(({ passed }) => !passed).map(({ id }) => id));
   const remainingPassed = evaluation.dependents.filter(({ id, passed }) => pendingChecks.has(id) && passed).length;
   const tests = spawnSync(process.execPath, ["--test", "test/smoke.test.mjs"], { cwd: checkout, windowsHide: true });

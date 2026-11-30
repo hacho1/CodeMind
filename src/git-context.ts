@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
+import { join } from "node:path";
 import { canonical } from "./project.ts";
-import { relativeFile } from "./project-store.ts";
+import { containsSecret, relativeFile } from "./project-store.ts";
 import type { IndexState } from "./workspace.ts";
 
 export type GitFile = { path: string; status: string; former?: string; hash: string | null };
@@ -17,12 +18,23 @@ const unmerged = new Set(["DD", "AU", "UD", "UA", "DU", "AA", "UU"]);
 const shaPattern = /^[a-f0-9]{40,64}$/i;
 const maximum = 150;
 
-function git(root: string, args: string[]) {
+function git(root: string, args: string[], maxBuffer = 2_000_000) {
   const env = { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" };
   for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_CONFIG_PARAMETERS"]) delete (env as NodeJS.ProcessEnv)[key];
   const run = spawnSync("git", ["-c", "safe.directory=" + root.replaceAll("\\", "/"),
-    "-c", "core.fsmonitor=false", ...args], { cwd: root, env, encoding: "utf8", windowsHide: true, timeout: 3000, maxBuffer: 2_000_000 });
+    "-c", "core.fsmonitor=false", ...args], { cwd: root, env, encoding: "utf8", windowsHide: true, timeout: 3000, maxBuffer });
   return run.status === 0 ? run.stdout : null;
+}
+
+export function changeExcerpt(root: string, file: string) {
+  const path = relativeFile(root, file);
+  const diff = git(root, ["--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=2", "HEAD", "--", path], 64_000);
+  if (!diff) return undefined;
+  const lines = diff.split(/\r?\n/);
+  const hunk = lines.findIndex((line) => line.startsWith("@@ "));
+  if (hunk < 0) return undefined;
+  const excerpt = lines.slice(hunk, hunk + 8);
+  return containsSecret(excerpt.join("\n")) ? undefined : excerpt.map((line) => line.slice(0, 180)).join("\n");
 }
 
 function workingRoot(root: string) {
@@ -42,7 +54,7 @@ function row(index: IndexState, path: string, status: string, former?: string): 
 export function gitContext(index: IndexState): GitContext {
   const root = index.project.root;
   const unavailable = { available: false, branch: index.snapshot.branch, commit: null, files: [], conflicts: [], truncated: false };
-  if (!workingRoot(root)) return unavailable;
+  if (!existsSync(join(root, ".git")) || !workingRoot(root)) return unavailable;
   const output = git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--"]);
   if (output === null) return unavailable;
   const words = output.split("\0");

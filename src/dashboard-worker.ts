@@ -5,6 +5,7 @@ import { z } from "zod";
 import { Collaboration, acceptInput, conflictInput, finishInput, handoffInput, handoffQuery, idInput, memoryQuery, progressInput, recordMemoryInput, startTaskInput, taskQuery } from "./collaboration.ts";
 import { applyRegistration, bridgeApply, bridgePreview, hub, previewRegistration } from "./agent-config.ts";
 import { contextInput, relevantContext } from "./context.ts";
+import { changeKinds } from "./impact-ranking.ts";
 import { baseline, captureBaseline, snapshotDiff, testEvidenceCurrent, testPolicy, verify } from "./guardian.ts";
 import { dependencies, graphView, inspectImpact, liveHistory, nodeDetails, overview, searchSymbols } from "./queries.ts";
 import { agentActivity, readState } from "./state.ts";
@@ -47,7 +48,8 @@ const operation = z.discriminatedUnion("name", [
     kind: text.optional(), scope: z.enum(["project", "changes", "task", "impact"]).optional(), impactFiles: z.array(text).max(70).optional() }),
   z.object({ name: z.literal("details"), id, startLine: z.number().int().positive().optional() }),
   z.object({ name: z.literal("search"), query: text.optional() }),
-  z.object({ name: z.literal("impact"), symbol: id, file: id, line: z.number().int().positive(), includeDiagnostics: z.boolean().optional() }),
+  z.object({ name: z.literal("impact"), symbol: id, file: id, line: z.number().int().positive(),
+    includeDiagnostics: z.boolean().optional(), changeKind: z.enum(changeKinds).optional(), ...analysisPage }),
   z.object({ name: z.literal("diff"), revision: z.number().int().positive(), file: id }),
   z.object({ name: z.literal("baseline") }),
   z.object({ name: z.literal("verify"), tests: z.boolean() }),
@@ -79,7 +81,7 @@ const collaborationOperation = z.discriminatedUnion("name", [
   z.object({ name: z.literal("collab_setup_apply"), input: bridgeApply }),
 ]);
 
-function handleCollaboration(value: unknown) {
+async function handleCollaboration(value: unknown) {
   const action = collaborationOperation.parse(value);
   switch (action.name) {
     case "collab_memory": return collaboration.memory(action.input);
@@ -93,7 +95,10 @@ function handleCollaboration(value: unknown) {
     case "collab_handoff": return collaboration.handoff(action.input.id);
     case "collab_create_handoff": return collaboration.createHandoff(action.input, localUser);
     case "collab_accept": return collaboration.accept(action.input, localUser);
-    case "collab_context": return relevantContext(collaboration, action.input, approved);
+    case "collab_context": {
+      const start = performance.now();
+      return relevantContext(collaboration, action.input, approved, await collaboration.query(), start);
+    }
     case "collab_conflicts": return collaboration.conflicts(action.input);
     case "collab_agents": return hub(collaboration, workspace.root, serverEntry);
     case "collab_setup_preview": return previewRegistration(workspace.root, serverEntry, action.input);
@@ -144,7 +149,7 @@ async function dispatch(value: unknown) {
       };
     }
     case "search": return searchSymbols(index ?? workspace.refresh(), { query: request.query, limit: 30 });
-    case "impact": return inspectImpact(workspace.refresh(), request);
+    case "impact": return inspectImpact(await workspace.query(), request);
     case "diff": {
       const batch = workspace.changes.find(({ revision }) => revision === request.revision);
       const file = batch?.changes.files.find(({ path }) => path === request.file);

@@ -123,14 +123,26 @@ test("built dashboard renders graph, live diff, Guardian, Memory, Tasks, Handoff
     await page.getByLabel("제한된 코드 발췌 포함", { exact: true }).check();
     await page.getByRole("button", { name: "컨텍스트 계산", exact: true }).click();
     await page.getByText(/\d[\d,]* \/ 8,500 B/).waitFor();
+    await page.getByLabel("응답 수준", { exact: true }).selectOption("summary");
+    await page.getByRole("button", { name: "컨텍스트 계산", exact: true }).click();
+    await page.getByRole("button", { name: "근거 더 보기", exact: true }).click();
+    await page.getByRole("button", { name: "코드 더 보기", exact: true }).waitFor();
     await page.getByRole("button", { name: "Agent Hub", exact: true }).click();
     const claude = page.locator(".agent-profiles section").filter({ has: page.getByRole("heading", { name: "Claude Code", exact: true }) });
     await claude.getByText("설정과 등록", { exact: true }).click();
+    await claude.getByLabel("MCP 도구 프로필", { exact: true }).selectOption("collaboration");
     await claude.getByRole("button", { name: "등록 미리보기", exact: true }).click();
     await claude.getByText("새 프로젝트 설정 파일을 작성합니다.", { exact: true }).waitFor();
     await claude.getByRole("button", { name: "이 변경 적용", exact: true }).click();
     await claude.getByText("프로젝트 등록됨", { exact: true }).waitFor();
+    await claude.locator(".chip").filter({ hasText: /^collaboration$/ }).waitFor();
     assert.ok(existsSync(root + "/.mcp.json"));
+    await claude.getByText("설정과 등록", { exact: true }).click();
+    await claude.getByLabel("MCP 도구 프로필", { exact: true }).selectOption("essential");
+    assert(await claude.getByLabel("작업·인수인계 쓰기 허용", { exact: true }).isDisabled());
+    await claude.getByRole("button", { name: "프로필 변경 미리보기", exact: true }).click();
+    await claude.getByRole("button", { name: "이 변경 적용", exact: true }).click();
+    await claude.locator(".chip").filter({ hasText: /^essential$/ }).waitFor();
 
     writeSource(root, "src/data/store.ts", "export const stock = 3;");
     writeSource(root, "src/core.ts", 'import { stock } from "./data/store.ts"; export const compute = (input: number) => input * stock;');

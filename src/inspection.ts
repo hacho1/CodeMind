@@ -17,7 +17,9 @@ export function architectureReport(workspace: Workspace, bounds: Page = {}) {
     configuration: { path: result.settings.path, state: result.settings.state, error: result.settings.error, rules: result.settings.rules.length },
     compared: result.compared, policyChanged: result.policyChanged, externalHistory: result.externalHistory,
     diagram: result.diagram,
-    violations: page(result.violations, bounds), added: page(result.added, bounds), resolved: page(result.resolved, bounds),
+    violations: page(result.violations, bounds), added: page(result.added, bounds), existing: page(result.existing, bounds),
+    resolved: page(result.resolved, bounds), exemptions: result.exemptions, exemptionCount: result.exemptionCount,
+    unresolved: result.unresolved, unresolvedCount: result.unresolvedCount,
   };
 }
 

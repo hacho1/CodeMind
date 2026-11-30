@@ -220,7 +220,9 @@ export async function verify(workspace: Workspace, approved: string[], runTests:
     architecture: {
       state: policy.settings.state, policyChanged: policy.policyChanged, total: policy.violations.length,
       added: { total: policy.added.length, items: policy.added.slice(0, 40) },
+      existing: { total: policy.existing.length, items: policy.existing.slice(0, 40) },
       resolved: { total: policy.resolved.length, items: policy.resolved.slice(0, 40) },
+      exemptions: policy.exemptionCount, unresolved: policy.unresolvedCount,
     },
     unverified: [
       "Runtime behavior outside executed tests",

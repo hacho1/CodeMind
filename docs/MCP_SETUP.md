@@ -1,5 +1,23 @@
 # CodeMind MCP 설정
 
+## 0.4.1 도구 프로필
+
+기존 실행 인자는 Full 조회 전용으로 이어진다. 새 설정은 MCP 서버 명령의 프로젝트 경로 뒤에 플래그를 붙인다. Agent Hub에서 이 대시보드가 등록한 항목을 선택해 변경 내용을 미리본 후 적용할 수 있다. 수동 등록은 해당 프로젝트 설정의 `args`를 편집한다. 새 프로필을 사용하려면 MCP를 다시 연결하거나 새 에이전트 세션을 시작한다.
+
+| 프로필 | 조회 범위 | 쓰기 설정 |
+| --- | --- | --- |
+| `--profile=essential` | 인덱스 상태, 심볼, 의존 경로, 영향 순위, 컨텍스트, 규칙, 진단과 테스트 근거 | 조회 전용 |
+| `--profile=collaboration` | 상태, 프로젝트 기억과 규칙, 활성 작업, 인수인계, Git 변경, 충돌, 컨텍스트 및 검증 리포트 | `--allow-writes`를 추가하면 결정·작업·인수인계 기록 활성화 |
+| `--profile=full` | 기존 도구 전체 | `--allow-writes`를 추가하면 기록 활성화 |
+
+`get_index_status.freshness`는 `Fresh`, `Updating`, `Stale`, `Unavailable` 중 하나를 반환한다. `verifiedAt`은 현재 결과를 검증한 시각이다. 분석 설정을 복구한 뒤 조회를 다시 시도하면 새 분석이 실행된다.
+
+`analyze_change_impact`의 `changeKind` 예시는 `signature`, `return-type`, `unit`, `behavior`다. `ranking.priority`는 우선 검토 목록이고 `ranking.candidates`는 전체 후보의 페이지다. 호출 위치와 반환값 소비, 타입 사용, 공유 진입점 등 관측 근거가 함께 제공된다.
+
+`get_relevant_context.level`에는 `summary`, `evidence`, `source`를 지정할 수 있다. 요약은 파일·심볼·관계를, 근거는 위치·경로·서명·관련 규칙을, 코드는 범위 내 코드·테스트·Git 변경 발췌를 반환한다. Essential에서는 명시한 옵션이 없으면 요약을 반환한다. 그 외 설정은 이전 형식도 계속 사용할 수 있다. 후속 요청은 같은 입력을 사용해 수준만 높인다. 동일 패킷을 이미 받은 호출자는 `knownPacket`으로 동일 응답의 항목을 생략할 수 있다. 변경 후에는 새 패킷이 반환된다.
+
+같은 제품의 독립 세션에 작업을 넘길 때 기록 권한을 켜고 `create_handoff`에 `sameAgent: true`를 보낸다. 수신자는 새 MCP 연결에서 `get_handoff_context`를 읽은 뒤 패킷 리비전으로 `accept_handoff`를 호출한다. Claude Code에서 로그인이 필요한 경우 사용자가 공식 CLI에서 로그인하고, 대상 프로젝트 서버를 승인한 뒤 `/mcp`를 확인한다. [Claude Code MCP 안내](https://code.claude.com/docs/en/mcp)
+
 ## Agent Hub에서 연결
 
 대상 프로젝트를 열고 Agent Hub에서 설치 감지와 프로젝트 설정을 확인한다. 등록 미리보기에서 새 CodeMind 항목, 적용 대상, 백업 여부를 확인하고 적용한다. 같은 이름의 설정이 이미 있으면 복사 기능으로 필요한 값을 확인할 수 있다. 등록 해제는 이 화면에서 등록한 뒤 내용이 바뀌지 않은 CodeMind 항목에 적용된다. 다른 서버 항목은 보존되며, 자격증명이 있는 설정 파일은 화면에서 백업하거나 수정하지 않는다.

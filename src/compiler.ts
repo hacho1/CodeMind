@@ -3,6 +3,7 @@ import ts from "typescript";
 import { discoverProject, sourceLanguage, type ProjectConfig, type ProjectLayout } from "./project-discovery.ts";
 import { ProjectInputs, digest, type Probe } from "./project-inputs.ts";
 import { canonical, ignoredPath, inside, projectRealpath, projectStat } from "./project-paths.ts";
+import { measured } from "./performance.ts";
 
 export type ProjectManifest = { layoutKey: string; probes: Probe[]; owners: [file: string, scope: string][] };
 export type ProjectScope = { id: string; service: ts.LanguageService; program: ts.Program };
@@ -25,9 +26,8 @@ export type Project = {
 type Runtime = { instance: ts.LanguageService; io: ProjectInputs; generation: number };
 const codeFile = /\.(?:[cm]?[jt]s|[jt]sx)$/i;
 
-function runtime(item: ProjectConfig, layout: ProjectLayout, root: string, io: ProjectInputs): Runtime {
+function runtime(item: ProjectConfig, layout: ProjectLayout, root: string, io: ProjectInputs, registry: ts.DocumentRegistry): Runtime {
   const slot = { io, generation: 0 } as Runtime;
-  const registry = ts.createDocumentRegistry(ts.sys.useCaseSensitiveFileNames, root);
   const snapshots = new Map<string, { version: string; value: ts.IScriptSnapshot }>();
   const configs = new Map(layout.configs.map((config) => [canonical(resolve(root, config.id)), config.config]));
   const host: ts.LanguageServiceHost & { useSourceOfProjectReferenceRedirect: () => boolean } = {
@@ -124,6 +124,8 @@ function projectView(
 export function openProject(directory: string, check = () => {}) {
   const root = projectRealpath(directory);
   if (!projectStat(root)?.isDirectory()) throw new Error("The project path must be a directory.");
+  // TypeScript keeps separate document buckets for incompatible compiler settings.
+  const registry = ts.createDocumentRegistry(ts.sys.useCaseSensitiveFileNames, root);
   const runtimes = new Map<string, Runtime>();
   let current: Project | undefined;
 
@@ -135,17 +137,20 @@ export function openProject(directory: string, check = () => {}) {
   function refresh(force = false, saved?: ProjectManifest, progress: (stage: "discovery" | "compiler") => void = () => {}) {
     const io = new ProjectInputs(root, check);
     progress("discovery");
-    const layout = discoverProject(root, io);
+    const layout = measured("discoveryAndSettings", () => discoverProject(root, io));
     const previous = current && current.layout.key === layout.key ? current : undefined;
-    const changes = previous && io.changes(previous.manifest.probes);
-    if (!force && previous && changes?.length === 0) return previous;
+    const changes = previous && measured("manifestValidation", () => io.changes(previous.manifest.probes));
+    if (!force && previous && changes?.length === 0) {
+      previous.layout.inventoryKey = layout.inventoryKey;
+      return previous;
+    }
 
     function compile(reset: boolean) {
       progress("compiler");
       if (reset) close();
-      return layout.configs.map((item): ProjectScope => {
+      return measured("compilerInitialization", () => layout.configs.map((item): ProjectScope => {
         check();
-        const slot = runtimes.get(item.id) ?? runtime(item, layout, root, io);
+        const slot = runtimes.get(item.id) ?? runtime(item, layout, root, io, registry);
         runtimes.set(item.id, slot);
         slot.io = io;
         slot.generation += 1;
@@ -153,10 +158,10 @@ export function openProject(directory: string, check = () => {}) {
         if (!program) throw new Error("TypeScript could not create " + item.id + ".");
         for (const source of program.getSourceFiles()) io.version(source.fileName);
         return { id: item.id, service: slot.instance, program };
-      });
+      }));
     }
 
-    if (!force && !current && saved?.layoutKey === layout.key && io.same(saved.probes) &&
+    if (!force && !current && saved?.layoutKey === layout.key && measured("manifestValidation", () => io.same(saved.probes)) &&
       saved.owners.every(([file, scope]) => layout.configs.some(({ id }) => id === scope) &&
         !ignoredPath(file) && !!inside(root, resolve(root, file)) && io.fileExists(resolve(root, file)))) {
       current = projectView(root, layout, io, saved.owners, () => compile(false), "cache", saved.probes);

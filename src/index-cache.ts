@@ -6,6 +6,7 @@ import { canonical } from "./project-paths.ts";
 import { digest } from "./project-inputs.ts";
 import { graphAssembly, type CodeGraph } from "./relations.ts";
 import { localStatePath } from "./state.ts";
+import { measured } from "./performance.ts";
 
 const name = "analysis-v1.json";
 const max = 96 * 1024 * 1024;
@@ -33,7 +34,7 @@ export function readIndex(root: string) {
     const bytes = path && statSync(path, { throwIfNoEntry: false })?.size;
     if (!path || bytes === undefined) return { state: "missing" as const };
     if (!bytes || bytes > max) return { state: "rejected" as const };
-    const text = readFileSync(path, "utf8");
+    const text = measured("storedIndexFileRead", () => readFileSync(path, "utf8"));
     const separator = text.indexOf("\n");
     const body = text.slice(separator + 1);
     if (separator !== 64 || text.slice(0, separator) !== digest(body)) return { state: "rejected" as const };
@@ -44,7 +45,7 @@ export function readIndex(root: string) {
     const { graph } = value;
     const local = graph.relations.filter((edge): edge is CodeGraph["local"][number] => "imports" in edge && "specifier" in edge);
     return { state: "found" as const, stored: value, bytes,
-      graph: graphAssembly(graph.symbols, graph.relations, { local, external: graph.external, uncertain: graph.uncertain }) };
+      graph: measured("graphRestore", () => graphAssembly(graph.symbols, graph.relations, { local, external: graph.external, uncertain: graph.uncertain })) };
   } catch { return { state: "rejected" as const }; }
 }
 
