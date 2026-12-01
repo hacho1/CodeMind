@@ -1,5 +1,9 @@
 # CodeMind 아키텍처
 
+## 0.8 통합 검증
+
+통합 검증은 승인 계약, 파일 해시 및 그래프, Guardian 결과, 실제 테스트 실행, 선택한 Arena 공개 기록을 읽어 조건별 최신 판정과 사각지대를 계산한다. 데스크톱에서 발견·해결·사용자 판단을 프로젝트의 SQLite에 남긴다. MCP는 승인 스냅샷에 묶인 읽기 전용 조회를 제공한다. [설계](BLIND_SPOT_DESIGN.md)
+
 ## 0.7 Arena
 
 Arena는 Desktop 작업자와 STDIO MCP에 동일 프로젝트 SQLite를 사용한다. `Contracts.reviewSnapshot`는 현재 리비전과 보고서를 확인하고, `freezeReviewPacket`은 명시된 공유 범위 내에서 분석 근거와 변경 관계를 저장한다. Arena 행은 참여 역할과 토큰 해시를 보관한다. 별도 보고서, 반론, 결정 기록은 출처와 스냅샷을 보존한다. 공개 정책과 판단 권한은 서버에서 검사하며 화면은 결과를 표시한다. [Arena 설계](ARENA_DESIGN.md)

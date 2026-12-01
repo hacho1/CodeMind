@@ -37,7 +37,13 @@
 | `check_contract_scope` | Collaboration, Full | 승인 기준으로 후보 경로를 미리 대조한다. 심볼 단위 권한은 실제 변경 비교가 필요할 수 있다. |
 | `record_contract_statement` | 쓰기를 허용한 Collaboration, Full | 미검증 주장, 계약 수정 제안이나 검증 요청을 기록한다. |
 
-0.7 기본 조회 전용 도구는 Essential 15개, Collaboration 17개, Full 34개다. 쓰기를 허용하면 Collaboration 26개와 Full 43개가 노출된다. 에이전트는 현재 계약 번호와 `fresh` 값을 확인한다. 계약 승인, 테스트 실행 및 최종 수용은 Desktop에서 사용자가 수행한다. [계약 사용법](CHANGE_CONTRACT.md) · [근거 모델](EVIDENCE_MODEL.md)
+0.8 기본 조회 전용 도구는 Essential 16개, Collaboration 18개, Full 35개다. 쓰기를 허용하면 Collaboration 27개와 Full 44개가 노출된다. 에이전트는 현재 계약 번호와 `fresh` 값을 확인한다. 계약 승인, 테스트 실행 및 최종 수용은 Desktop에서 사용자가 수행한다. [계약 사용법](CHANGE_CONTRACT.md) · [근거 모델](EVIDENCE_MODEL.md)
+
+## 통합 검증 조회
+
+`get_verification_gaps`는 모든 프로필에서 현재 계약과 소스 지문, 필수 조건 집계, 분석 한계 및 후속 행동을 반환한다. 기본 `section`은 `summary`다. `id`를 생략하면 활성 계약을 찾는다. 상세 항목에는 `section: "gaps"`, 요구사항에는 `section: "coverage"`, 개별 사각지대의 관측 근거에는 `section: "detail"`과 `gapId`를 사용한다. 목록은 최대 8개 항목을 반환하고 `page.nextOffset`으로 이어간다.
+
+Collaboration 또는 Full에서 초대받은 Arena를 조회하려면 같은 계약에 속한 `arena`의 `id`, `revision`, `token`을 보낸다. 초기 검토가 봉인된 동안 Finding의 내용과 개수는 응답에 나타나지 않는다. 요약은 모델 주장 없이 계산되고 테스트 실행이나 사용자 판단을 변경하는 도구가 없다. [통합 검증 사용법](BLIND_SPOT_DETECTOR.md)
 
 ## Arena 도구
 

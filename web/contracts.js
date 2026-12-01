@@ -39,7 +39,7 @@ const defaults = {
   tests: { kind: "tests", files: [] }, manual: { kind: "manual" },
 };
 
-export function contractViews({ request, render, navigate, state, element, group, card, button, list, disclosure, openLocation, openArena }) {
+export function contractViews({ request, render, navigate, state, element, group, card, button, list, disclosure, openLocation, openArena, openVerification }) {
   let selected = "", taskFilter, taskHint, form, preview, approval, reviewReport, selectedEvidence, exportPacket, historyOpen = false, pending = false;
   let lastFresh;
   const change = () => {
@@ -250,7 +250,8 @@ export function contractViews({ request, render, navigate, state, element, group
         list(report.coverage.gaps.map(({ path, reason }) => element("code", "path", path + " · " + reason)), "")),
       ctl(text("Preview export", "내보내기 미리보기"), async () => {
         exportPacket = exportReport(contract, report, await allEvidence(contract.id, report.id));
-      }), data.desktop && report.fresh && button(text("Review in Arena", "Arena에서 검토"), () => openArena(contract.id, contract.revision)));
+      }), data.desktop && report.fresh && button(text("Review in Arena", "Arena에서 검토"), () => openArena(contract.id, contract.revision)),
+      data.desktop && button(text("Open Unified Verification", "통합 검증 열기"), () => openVerification(contract.id)));
     panel.id = "contract-validation-results";
     return panel;
   }
@@ -393,5 +394,6 @@ export function contractViews({ request, render, navigate, state, element, group
       navigate("contracts");
     },
     forTask(id) { taskFilter = id; taskHint = id; selected = ""; clearSelection(); navigate("contracts"); },
+    open(id) { taskFilter = ""; taskHint = ""; selected = id; clearSelection(); navigate("contracts"); },
   };
 }

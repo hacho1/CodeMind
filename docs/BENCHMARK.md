@@ -66,4 +66,6 @@ npm.cmd run bench -- 'D:/tools/codex.exe' retry-delay
 
 ## 후속 버전
 
+0.8은 저장된 0.7 시험 세 건의 소스 지문과 보고서를 읽어 필수 테스트 미실행을 다시 확인했다. 기존 계약 보고서와 Arena 패킷은 미검증 상태를 가지고 있었다. Arena Finding에 없던 항목을 0.8이 전용 사각지대와 후속 행동으로 표시했다. 새 모델 요청은 0회였다. `node bench/verification-gaps.mjs <기존 보고서> <저장된 시험 폴더> <0.4.1 홀드아웃>`으로 재분석할 수 있다. 원래 시험의 채점 규칙과 수치는 [0.7 검증](0.7_VALIDATION.md)에, 이번 지표는 [0.8 검증](0.8_VALIDATION.md)에 기록한다.
+
 0.3의 72파일 영향 분석과 Codex 비교 기록, 0.4의 같은 정답 기준 재실행 및 대규모 인덱스 측정 기록을 확인할 수 있다. [0.3 검증 결과](0.3_VALIDATION.md) · [0.4 성능·정확도 결과](PERFORMANCE.md)

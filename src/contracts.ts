@@ -126,6 +126,36 @@ export class Contracts {
     } catch { return false; }
   }
 
+  verificationInputs(id: string, revision?: number) {
+    const row = this.#row(id);
+    if (revision !== undefined && revision !== row.contractRevision) throw new Error("Use the current contract revision.");
+    if (!row.approvedAt || !row.baselineId || row.status === "cancelled") throw new Error("Select an approved contract.");
+    const { spec } = this.#definition(row);
+    const base = this.#basis(row);
+    const report = this.#report(row);
+    const previous = report ? null : this.store.forContract<Validation>("contract-report", id, { offset: 0, limit: 1 }).items[0];
+    let observation: ContractObservation | null = null;
+    if (row.scope === this.scope) {
+      try {
+        const captured = observeContract(this.#workspace);
+        if (this.#workspace.status.state === "ready") observation = captured;
+      } catch { /* An unavailable index cannot validate a current result. */ }
+    }
+    const busy = Boolean(row.lease && row.lease.until > Date.now());
+    const fresh = Boolean(observation && report && !busy && !report.stale && !report.branchChanged &&
+      report.contractRevision === row.contractRevision && report.baselineId === base.id && report.scope === this.scope &&
+      report.indexFingerprint === observation.index.snapshot.fingerprint && report.fingerprint === observation.fingerprint &&
+      observation.index.snapshot.branch === base.git.branch);
+    return { row, spec, base, report, previous, observation, fresh, busy, scope: this.scope, approved: this.#approved };
+  }
+
+  verificationStillCurrent(input: ReturnType<Contracts["verificationInputs"]>) {
+    if (this.#row(input.row.id).revision !== input.row.revision || !input.observation) return false;
+    try {
+      return observeContract(this.#workspace).fingerprint === input.observation.fingerprint && this.#workspace.status.state === "ready";
+    } catch { return false; }
+  }
+
   detail(input: z.output<typeof contractDetail>) {
     const row = this.#row(input.id);
     if (input.revision && input.revision !== row.contractRevision) throw new Error("Use the current contract revision.");

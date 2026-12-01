@@ -251,3 +251,31 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .arena-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 126px), 1fr)); gap: 8px; }
 .arena-filters select { max-width: 100%; }
 .arena-finding { border: 1px solid var(--border); border-radius: 8px; padding: 12px; overflow-wrap: anywhere; }
+.verification-toolbar { display: flex; align-items: end; flex-wrap: wrap; gap: 14px; }
+.verification-toolbar .field { flex: 1 1 200px; min-width: 0; }
+.verification-toolbar select, .verification-filters select { max-width: 100%; }
+.verification-overview { border-top: 2px solid var(--accent-border); }
+.verification-heading { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
+.verification-heading h2, .verification-heading h3, .verification-heading p { margin: 0; }
+.verification-total { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; }
+.verification-total strong { font-size: 32px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.verification-bar { display: flex; gap: 4px; min-height: 8px; }
+.verification-bar span { border-radius: 10px; background: var(--subtle); flex-basis: 0; min-width: 6px; }
+.verification-bar [data-status="passed"] { background: var(--green); }
+.verification-bar [data-status="failed"] { background: var(--red); }
+.verification-bar [data-status="unverified"], .verification-bar [data-status="manual-review"] { background: var(--yellow); }
+.verification-metrics { display: flex; flex-wrap: wrap; gap: 8px 18px; color: var(--muted); font-size: 12px; }
+.verification-metric { display: flex; align-items: center; gap: 6px; }
+.verification-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.verification-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr)); gap: 8px; }
+.verification-filters label { min-width: 0; }
+.verification-group { display: grid; gap: 6px; }
+.verification-group-label { margin: 0; color: var(--muted); font-size: 12px; }
+.verification-gap { padding: 10px 12px; border: 1px solid var(--border); border-left: 3px solid var(--accent-border); border-radius: 6px; overflow-wrap: anywhere; }
+.verification-gap p { margin: 0; }
+.verification-table { overflow-x: auto; }
+.verification-table table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
+.verification-table th, .verification-table td { border-bottom: 1px solid var(--border); padding: 7px 9px; vertical-align: top; }
+.verification-table tbody th { min-width: 145px; }
+.verification-table td button { font-size: 11px; }
+.verification-table td .chip { margin-bottom: 3px; }

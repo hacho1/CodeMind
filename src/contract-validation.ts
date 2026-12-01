@@ -12,10 +12,12 @@ import { compareDiagnostics, runApprovedTests, testEvidenceCurrent, testPolicy }
 import { checkProject } from "./project.ts";
 import { canonical, ignoredPath } from "./project-paths.ts";
 import { containsSecret } from "./redaction.ts";
-import { contentHash } from "./relations.ts";
+import { contentHash, type SymbolNode } from "./relations.ts";
 import type { Workspace } from "./workspace.ts";
 
-export type ContractBaseline = ReturnType<typeof baselineEvidence>;
+export type ContractBaseline = Omit<ReturnType<typeof baselineEvidence>, "impact"> & {
+  impact?: ReturnType<typeof impactBaseline>;
+};
 type Architecture = ReturnType<typeof architectureFacts>;
 type Diagnostic = ReturnType<typeof diagnostics>[number];
 type Edit = ReturnType<typeof changedContractFiles>[number];
@@ -41,12 +43,26 @@ function architectureFacts(observation: ContractObservation, touched: string[] =
   };
 }
 
+const stampSymbol = ({ id, file, line, column, hash, signature, exported, kind }: SymbolNode) =>
+  ({ id, file, line, column, hash, signature, exported, kind });
+
+function impactBaseline(observation: ContractObservation) {
+  const { symbols, local } = observation.index.graph;
+  const selected = symbols.filter(({ exported, kind, file }) => (exported || kind === "FunctionDeclaration" || kind === "MethodDeclaration") &&
+    !ignoredPath(file) && !containsSecret(file));
+  const modules = local.filter(({ kind, file, to }) => /^(?:import|dynamic-import|re-export)$/.test(kind) &&
+    !ignoredPath(file) && !containsSecret(file + to));
+  return { symbols: selected.slice(0, 8_000).map(stampSymbol), symbolsLimited: selected.length > 8_000,
+    modules: modules.slice(0, 24_000).map(({ file, to, kind }) => ({ file, to, kind })), modulesLimited: modules.length > 24_000 };
+}
+
 export function baselineEvidence(observation: ContractObservation, spec: ContractSpec) {
   return {
     at: new Date().toISOString(), scope: observation.scope, fingerprint: observation.fingerprint,
     indexFingerprint: observation.index.snapshot.fingerprint, git: gitContext(observation.index),
     manifest: observation.manifest, packages: packagePaths(observation.index, observation.manifest), symbols: contractSymbols(observation.index, spec),
     outside: outsideAllowedSymbols(observation.index, spec), diagnostics: diagnostics(observation), architecture: architectureFacts(observation),
+    impact: impactBaseline(observation),
   };
 }
 
@@ -210,7 +226,8 @@ function protection(spec: ContractSpec, baseline: ContractBaseline, now: Contrac
 }
 
 type TestObservation = Awaited<ReturnType<typeof runApprovedTests>>;
-type Run = { files: string[]; result: TestObservation | null; reason?: string };
+type Run = { files: string[]; result: TestObservation | null; reason?: string;
+  reasonCode?: "not-requested" | "budget-expired" | "not-approved" | "test-changed" | "not-started" };
 
 export async function executeContractTests(workspace: Workspace, spec: ContractSpec, baseline: ContractBaseline, now: ContractObservation,
   requested: boolean, approved: string[], signal: AbortSignal) {
@@ -223,23 +240,37 @@ export async function executeContractTests(workspace: Workspace, spec: ContractS
     if (runs.has(key)) continue;
     const run: Run = { files, result: null };
     runs.set(key, run);
-    if (!requested) { run.reason = "The user has not approved execution for this run."; continue; }
-    if (deadline.aborted) { run.reason = "The execution budget expired before this test group."; continue; }
+    if (!requested) {
+      run.reasonCode = "not-requested";
+      run.reason = "The user has not approved execution for this run.";
+      continue;
+    }
+    if (deadline.aborted) {
+      run.reasonCode = "budget-expired";
+      run.reason = "The execution budget expired before this test group.";
+      continue;
+    }
     if (files.some((file) => !approved.some((allowed) => canonical(allowed) === canonical(file)))) {
       run.reason = "This test group is outside the dashboard execution policy.";
+      run.reasonCode = "not-approved";
       continue;
     }
     const moved = files.some((file) => {
       const before = fileHash(baseline.manifest, file);
       return !before || before !== fileHash(now.manifest, file) || pathGaps(baseline.manifest, now.manifest, file);
     });
-    if (moved) { run.reason = "An approved test changed, disappeared, or lost file coverage after approval."; continue; }
+    if (moved) {
+      run.reasonCode = "test-changed";
+      run.reason = "An approved test changed, disappeared, or lost file coverage after approval.";
+      continue;
+    }
     try {
       for (const file of files) physicalPath(workspace.root, file);
       const hashes = Object.fromEntries(files.map((file) => [file, fileHash(baseline.manifest, file)!]));
       run.result = await runApprovedTests(workspace.root, files, deadline, hashes);
     } catch {
       run.reason = "An approved test could not be opened or started.";
+      run.reasonCode = "not-started";
     }
   }
   return runs;
@@ -293,14 +324,21 @@ function testVerdict(check: Extract<Requirement["check"], { kind: "tests" }>, ru
   const tests = run?.result;
   const paths = run?.files ?? check.files;
   if (!tests) return { status: "unverified", summary: run?.reason ?? "No test execution was recorded.", facts: [
-    fact("test-execution", "Tests did not run.", { paths, details: { executed: false, reason: run?.reason, command: ["node", "--test", ...paths] } }),
+    fact("test-execution", "Tests did not run.", {
+      paths, details: { executed: false, reason: run?.reason, reasonCode: run?.reasonCode, command: ["node", "--test", ...paths] },
+    }),
   ] };
+  const unchangedAfterExecution = testEvidenceCurrent(root, tests.fingerprints);
   const observation = fact("test-execution", "Node test runner result.", { paths, details: {
     executed: tests.exitCode !== null || tests.timedOut, command: ["node", "--test", ...paths], exitCode: tests.exitCode,
-    timedOut: tests.timedOut, unchangedAfterExecution: testEvidenceCurrent(root, tests.fingerprints), testHashes: tests.fingerprints,
+    timedOut: tests.timedOut, unchangedAfterExecution, testHashes: tests.fingerprints,
+    runnerCompleted: tests.runnerCompleted, cases: tests.cases,
   } });
   if (tests.timedOut || tests.exitCode === null) return { status: "inconclusive", summary: "The test run did not finish successfully.", facts: [observation] };
-  if (!testEvidenceCurrent(root, tests.fingerprints)) return { status: "stale", summary: "Test source changed during execution.", facts: [observation] };
+  if (!unchangedAfterExecution) return { status: "stale", summary: "Test source changed during execution.", facts: [observation] };
+  if (tests.exitCode === 0 && (!tests.runnerCompleted || tests.cases.length !== paths.length || tests.cases.some(({ counts }) => !counts.passed))) {
+    return { status: "unverified", summary: "The runner did not confirm a passing test case in every approved file.", facts: [observation] };
+  }
   return tests.passed ? passed("Approved tests passed.", [observation]) : failed("Approved tests returned a non-zero exit code.", [observation]);
 }
 

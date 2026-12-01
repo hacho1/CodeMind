@@ -8,6 +8,7 @@ import { Contracts } from "./contracts.ts";
 import { registerContracts } from "./mcp-contracts.ts";
 import { Arena } from "./arena.ts";
 import { registerArena } from "./mcp-arena.ts";
+import { Verification, verificationQuery } from "./verification.ts";
 import { registerAnalysis } from "./mcp-analysis.ts";
 import { containsSecret } from "./project-store.ts";
 import { relatedTests, testEvidenceCurrent } from "./guardian.ts";
@@ -194,6 +195,10 @@ serveStdio(() => {
   const contracts = new Contracts(workspace, () => collaboration.store);
   const actor = () => ({ channel: "mcp" as const, label: client ?? "unknown-client", session });
   registerContracts(tool, contracts, actor);
-  registerArena(tool, new Arena(workspace, collaboration, contracts), actor);
+  const arena = new Arena(workspace, collaboration, contracts);
+  registerArena(tool, arena, actor);
+  const verification = new Verification(contracts, arena);
+  tool("get_verification_gaps", "Read verification coverage for the active approved contract. Use gaps, coverage or detail to inspect evidence and next steps. Arena requires an authorized invitation. This tool does not execute tests.",
+    verificationQuery, z.object({ available: z.boolean() }).passthrough(), (input) => verification.read(input, profile, actor()));
   return server;
 });

@@ -24,7 +24,7 @@ const defaults = (contractId = "", contractRevision = 1, parentId) => ({ contrac
   builder: { label: "Codex Builder", provider: "codex" }, reviewers: [{ label: "Codex Reviewer", provider: "codex", required: true, perspective: "general" }],
   shareSource: false, waitMinutes: 45, maxDiscussionRounds: 1, maxRevisions: 1 });
 
-export function arenaViews({ request, render, navigate, state, element, group, card, button, list, disclosure, openLocation }) {
+export function arenaViews({ request, render, navigate, state, element, group, card, button, list, disclosure, openLocation, openVerification }) {
   let selected = "", offset = 0, form, invites = [], packet, report, brief, inspecting, busy = false, decisionNote = "", demoTests = false;
   const filters = {};
   const small = (text) => element("p", "small muted", text);
@@ -262,8 +262,10 @@ export function arenaViews({ request, render, navigate, state, element, group, c
       }));
     if (!selected) return group("div", "stack", toolbar, demo, small(tr("Start from a current verification report in Change Contract.", "변경 계약의 최신 검증 보고서에서 시작하세요.")));
     const snapshot = await request("arena_snapshot", { input: { id: selected } });
-    return group("div", "stack", toolbar, overview(data, snapshot.session), snapshot.verification && board(snapshot), decisions(snapshot, data), demo);
+    return group("div", "stack", toolbar, overview(data, snapshot.session), snapshot.verification && board(snapshot), decisions(snapshot, data), demo,
+      row(button(tr("Open Unified Verification", "통합 검증 열기"), () => openVerification(snapshot.session.stamp.contractId, selected))));
   }
 
-  return { view, editing: () => busy || !!form, fromContract(id, revision) { show(""); form = defaults(id, revision); navigate("arena"); } };
+  return { view, editing: () => busy || !!form, fromContract(id, revision) { show(""); form = defaults(id, revision); navigate("arena"); },
+    open(id) { show(id); navigate("arena"); } };
 }

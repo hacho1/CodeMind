@@ -160,7 +160,7 @@ test("MCP profiles expose independent write permissions and separate same-provid
     const receive = await open("--profile=collaboration", "--allow-writes");
     const names = async (client) => (await client.listTools()).tools.map(({ name }) => name);
     const [fullNames, essentialNames, readerNames, writerNames] = await Promise.all([full, essential, reader, donor].map(names));
-    assert.deepEqual([fullNames.length, essentialNames.length, readerNames.length, writerNames.length], [34, 15, 17, 26]);
+    assert.deepEqual([fullNames.length, essentialNames.length, readerNames.length, writerNames.length], [35, 16, 18, 27]);
     assert(essentialNames.includes("analyze_change_impact") && essentialNames.includes("get_active_contract") && !essentialNames.includes("start_task"));
     assert(readerNames.includes("get_handoff_context") && readerNames.includes("check_contract_scope") && !readerNames.includes("start_task"));
     assert(writerNames.includes("start_task") && writerNames.includes("record_contract_statement"));

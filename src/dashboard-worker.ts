@@ -25,6 +25,7 @@ import { Arena } from "./arena.ts";
 import { arenaCreate, arenaDecision, arenaId, arenaParticipantOutcome, arenaReview, arenaRotate } from "./arena-schema.ts";
 import { completeArenaDemo, prepareArenaDemo } from "./arena-demo.ts";
 import { arenaReport, revisionInstructions } from "./arena-report.ts";
+import { Verification, verificationDecision, verificationReport, verificationSelect } from "./verification.ts";
 
 if (!parentPort) throw new Error("CodeMind dashboard needs an analysis worker.");
 const channel = parentPort;
@@ -83,6 +84,7 @@ const localUser = { channel: "dashboard", label: "local-user" } as const;
 const collaboration = new Collaboration(workspace);
 const contracts = new Contracts(workspace, () => collaboration.store, approved);
 const arena = new Arena(workspace, collaboration, contracts);
+const unified = new Verification(contracts, arena);
 if (demo && workspace.current) {
   try { seedDemo(workspace.root, collaboration); }
   catch (error) { storedError = String(error); }
@@ -181,6 +183,20 @@ function handleArena(value: unknown) {
   }
 }
 
+const verificationOperation = z.discriminatedUnion("name", [
+  z.strictObject({ name: z.literal("verification_snapshot"), input: verificationSelect }),
+  z.strictObject({ name: z.literal("verification_decide"), input: verificationDecision }),
+  z.strictObject({ name: z.literal("verification_export"), input: verificationSelect, includeNotes: z.boolean().default(false) }),
+]);
+
+function handleVerification(value: unknown) {
+  if (!desktop) throw new Error("Open Unified Verification in CodeMind Desktop.");
+  const action = verificationOperation.parse(value);
+  if (action.name === "verification_decide") return unified.decide(action.input);
+  const snapshot = unified.dashboard(action.input);
+  return action.name === "verification_export" ? verificationReport(snapshot, action.includeNotes) : snapshot;
+}
+
 async function handleCollaboration(value: unknown) {
   const action = collaborationOperation.parse(value);
   switch (action.name) {
@@ -213,6 +229,7 @@ function collaborationVersion() {
 }
 
 async function dispatch(value: unknown) {
+  if (value && typeof value === "object" && "name" in value && typeof value.name === "string" && value.name.startsWith("verification_")) return handleVerification(value);
   if (value && typeof value === "object" && "name" in value && typeof value.name === "string" && value.name.startsWith("contract_")) return handleContract(value);
   if (value && typeof value === "object" && "name" in value && typeof value.name === "string" && value.name.startsWith("arena_")) return handleArena(value);
   if (value && typeof value === "object" && "name" in value && typeof value.name === "string" && value.name.startsWith("collab_")) return handleCollaboration(value);

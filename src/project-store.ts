@@ -10,7 +10,7 @@ export { containsSecret } from "./redaction.ts";
 
 type ArenaRecord = "arena-packet" | "arena-submission" | "arena-response" | "arena-decision";
 export type RecordType = "memory" | "task" | "handoff" | "contract" | "contract-revision" | "contract-baseline" |
-  "contract-report" | "contract-event" | "arena" | ArenaRecord;
+  "contract-report" | "contract-event" | "arena" | ArenaRecord | "verification-state" | "verification-event";
 export type RecordInfo = {
   id: string;
   projectId: string;
@@ -68,6 +68,8 @@ export class ProjectStore {
           WHERE kind IN ('contract-revision', 'contract-baseline', 'contract-report', 'contract-event');
         CREATE INDEX IF NOT EXISTS records_arena ON records(kind, json_extract(data, '$.arenaId'), updated_at, id)
           WHERE kind IN ('arena-packet', 'arena-submission', 'arena-response', 'arena-decision');
+        CREATE INDEX IF NOT EXISTS records_verification ON records(json_extract(data, '$.viewKey'), updated_at DESC, id)
+          WHERE kind = 'verification-event';
       `);
       this.transaction(() => {
         this.#db.prepare("INSERT OR IGNORE INTO metadata VALUES ('project', ?)").run(this.projectId);
@@ -101,6 +103,16 @@ export class ProjectStore {
     const row = this.#db.prepare("SELECT data FROM records WHERE kind = ? AND id = ?").get(kind, id);
     if (!row) throw new Error("The record was not found in this project.");
     return JSON.parse(String(row.data)) as Stored<T>;
+  }
+
+  verificationState<T>(id: string) {
+    const result = this.#db.prepare("SELECT data FROM records WHERE kind = 'verification-state' AND id = ?").get(id);
+    return result ? JSON.parse(String(result.data)) as Stored<T> : null;
+  }
+
+  verificationEvents<T>(viewKey: string) {
+    return this.#db.prepare("SELECT data FROM records WHERE kind = 'verification-event' AND json_extract(data, '$.viewKey') = ? " +
+      "ORDER BY updated_at DESC, id LIMIT 80").all(viewKey).map(({ data }) => JSON.parse(String(data)) as Stored<T>);
   }
 
   forContract<T>(kind: "contract-revision" | "contract-baseline" | "contract-report" | "contract-event", contractId: string,
@@ -143,9 +155,9 @@ export class ProjectStore {
     };
   }
 
-  insert<T>(kind: RecordType, data: T): Stored<T> {
+  insert<T>(kind: RecordType, data: T, id: string = randomUUID()): Stored<T> {
     const at = new Date().toISOString();
-    const row = { ...data, id: randomUUID(), projectId: this.projectId, revision: 1, createdAt: at, updatedAt: at };
+    const row = { ...data, id, projectId: this.projectId, revision: 1, createdAt: at, updatedAt: at };
     this.#db.prepare("INSERT INTO records VALUES (?, ?, ?, ?, ?)")
       .run(kind, row.id, row.revision, row.updatedAt, JSON.stringify(row));
     return row;

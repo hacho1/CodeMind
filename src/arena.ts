@@ -269,6 +269,24 @@ export class Arena {
         changes: packet.changes, limitations: packet.limitations, diffs: packet.diffs } : null };
   }
 
+  verificationReview(id: string, access?: { input: ArenaAccess; actor: ReviewActor }) {
+    const row = this.#row(id);
+    if (access) {
+      this.#participant(row, access.input, access.actor);
+      if (!this.#fresh(row) || row.status === "cancelled") throw new Error("Use an available current review session.");
+    }
+    const revealed = Boolean(row.revealedAt);
+    const current = this.#public(row, true);
+    return {
+      id, stamp: row.stamp, revealed, phase: current.status, participants: current.participants,
+      findings: revealed ? this.#findings(row) : [], responses: revealed ? this.#responses(row) : [],
+      unchecked: revealed ? this.#reviews(row).flatMap(({ author, report }) => report.kind === "reviewer" ?
+        report.unchecked.map((text, index) => ({ participantId: author.participantId, index, text })) : []) : [],
+      evidence: revealed ? this.#packet(row).observed : [],
+      decisions: revealed ? this.#store.forArena<Decision>("arena-decision", row.id) : [],
+    };
+  }
+
   #decisionStatus(row: Row, action: ArenaDecision, note?: string): Phase {
     if (action === "cancel") return "cancelled";
     if (action === "reveal") {

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0
+
+- Added Unified Verification with requirement-by-requirement evidence, stale results, priority groups, and actions for unresolved checks.
+- Added structured per-file test-run evidence. A zero exit code without a recorded passing case in every approved file leaves the condition open.
+- Linked observed architecture, file changes, runtime analysis limits, and optional published Arena reviews to the same contract snapshot.
+- Added an Inventory missing-test demo, resolution and user-judgment history, JSON and Markdown export, and the read-only `get_verification_gaps` MCP tool.
+
+[Blind Spot Detector](docs/BLIND_SPOT_DETECTOR.md) · [0.8 validation](docs/0.8_VALIDATION.md)
+
 ## 0.7.0
 
 - Added Arena Assisted Review with independent role invitations, pinned review packets, sealed submissions, and findings linked to observed evidence.

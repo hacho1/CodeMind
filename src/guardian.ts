@@ -8,12 +8,14 @@ import { contentHash, endpoints, fileId, traceRelations } from "./relations.ts";
 import { inspectArchitecture } from "./architecture.ts";
 import { changesSince, gitContext, type GitContext } from "./git-context.ts";
 import { containsSecret } from "./redaction.ts";
+import { canonical } from "./project-paths.ts";
 import { readState, saveState } from "./state.ts";
 import { compactChanges, compareSnapshots, type IndexState, type Snapshot, type Workspace } from "./workspace.ts";
 
 type CompilerResult = ReturnType<typeof checkProject>;
 type Diagnostic = CompilerResult["diagnostics"][number];
 type Baseline = { format: 1; snapshot: Snapshot; compiler: CompilerResult; git?: GitContext };
+type TestCounts = { tests: number; passed: number; failed: number; skipped: number; todo: number; cancelled: number };
 type TestRun = {
   command: string[];
   exitCode: number | null;
@@ -22,6 +24,8 @@ type TestRun = {
   output: string;
   outputClipped: boolean;
   fingerprints: Record<string, string>;
+  runnerCompleted: boolean;
+  cases: { file: string; counts: TestCounts }[];
 };
 const testExtension = /\.(?:test|spec)\.[cm]?[jt]sx?$/i;
 
@@ -106,8 +110,12 @@ export async function runApprovedTests(root: string, files: string[], signal?: A
     : { ...process.env };
   delete env.NODE_TEST_CONTEXT;
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, ["--test", ...paths], {
-      cwd: root, env, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], signal,
+    const reporter = import.meta.url.endsWith(".ts") ? "./approved-test-reporter.ts" : "./approved-test-reporter.js";
+    const args = contractHashes ? ["--test", "--test-reporter=spec",
+      "--test-reporter=" + new URL(reporter, import.meta.url).href,
+      "--test-reporter-destination=stdout", "--test-reporter-destination=stdout", ...paths] : ["--test", ...paths];
+    const child = spawn(process.execPath, args, {
+      cwd: root, env, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe", "pipe"], signal,
     });
     let output = "";
     let outputClipped = false;
@@ -116,19 +124,42 @@ export async function runApprovedTests(root: string, files: string[], signal?: A
       outputClipped ||= output.length + chunk.length > 28_000;
       output = (output + chunk).slice(-28_000);
     };
-    child.stdout.setEncoding("utf8").on("data", append);
-    child.stderr.setEncoding("utf8").on("data", append);
+    child.stdout?.setEncoding("utf8").on("data", append);
+    child.stderr?.setEncoding("utf8").on("data", append);
+    const metadata = child.stdio[3];
+    let summaries = "";
+    let summariesClipped = false;
+    if (metadata && "setEncoding" in metadata) metadata.setEncoding("utf8").on("data", (chunk: string) => {
+      summariesClipped ||= summaries.length + chunk.length > 32_000;
+      if (!summariesClipped) summaries += chunk;
+    });
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill();
-      child.stdout.destroy();
-      child.stderr.destroy();
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      metadata?.destroy();
     }, timeoutMs);
     child.on("error", (error) => append(error.message + "\n"));
     child.once("close", (exitCode) => {
       clearTimeout(timer);
       const sanitized = output.split(/\r?\n/).map((line) => containsSecret(line) ? "[credential omitted]" : line).join("\n");
-      resolve({ command, exitCode, timedOut, passed: exitCode === 0 && !timedOut, output: sanitized, outputClipped, fingerprints });
+      const cases: TestRun["cases"] = [];
+      let runnerCompleted = false;
+      if (!summariesClipped) {
+        try {
+          const rows = summaries.trim().split("\n").filter(Boolean).map((row) =>
+            JSON.parse(row) as { file?: string; counts: TestCounts; success: boolean });
+          const summary = rows.at(-1);
+          runnerCompleted = typeof summary?.success === "boolean" && summary.file === undefined;
+          for (const [i, path] of paths.entries()) {
+            const matching = rows.filter(({ file }) => file && canonical(file) === canonical(path));
+            if (matching.length === 1 && matching[0].counts) cases.push({ file: files[i], counts: matching[0].counts });
+          }
+        } catch { runnerCompleted = false; }
+      }
+      resolve({ command, exitCode, timedOut, passed: exitCode === 0 && !timedOut, output: sanitized, outputClipped,
+        fingerprints, runnerCompleted, cases });
     });
   });
 }

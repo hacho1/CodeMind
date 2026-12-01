@@ -14,6 +14,10 @@
 - 0.6에서는 Codex와 Codebase Memory로 기존 Guardian, 저장소, 데스크톱 워커 및 MCP 경계를 확인했다. 통제된 위반은 시험 코드가 삽입했다. 별도 `gpt-6.2-sol` 세션의 작업은 로컬 MCP 호출 로그, 직접 확인한 소스 변경, 실제 승인 테스트 결과로 검증했다. [0.6 검증 결과](0.6_VALIDATION.md)
 - 0.7에서는 Codex와 Codebase Memory로 검토 및 권한 흐름을 구현했고, Playwright 및 실제 STDIO 도구로 확인했다. 실제 모델 비교에는 고정된 합성 Inventory 과제와 독립 Codex 실행을 사용했다. 모델 제출, 준비된 데모 보고서와 독립 테스트 결과는 각각 출처를 기록했다. [0.7 검증 결과](0.7_VALIDATION.md)
 
+## 0.8 개발과 재현
+
+0.8 구현과 검증에는 Codex, Codebase Memory MCP, 실제 CodeMind STDIO 도구와 기존 테스트 도구를 사용했다. 0.7 시험의 SQLite와 비교 보고서를 읽어 원래 소스 지문을 다시 확인했다. 이 재분석에서 모델 호출은 0회였다. [0.8 검증](0.8_VALIDATION.md)
+
 ## 직접 의존성
 
 | 패키지 | 버전 | 용도 | 라이선스 |

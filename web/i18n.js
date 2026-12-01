@@ -9,6 +9,7 @@ const messages = new Map([
   ["워크스페이스", "Workspace"],
   ["불러오는 중", "Loading…"],
   ["검증 메뉴", "Verification"],
+  ["통합 검증", "Unified Verification"],
   ["협업", "Collaboration"],
   ["도구 메뉴", "Tools"],
   ["설정", "Settings"],
@@ -525,7 +526,7 @@ for (const label of document.querySelectorAll("[data-i18n]")) label.textContent 
 if (embedded && language === "ko") {
   const navNames = {
     overview: "개요", map: "코드 맵", impact: "변경 영향 분석", live: "실시간 변경",
-    verify: "변경 검증", contracts: "변경 계약", arena: "Arena", architecture: "아키텍처 검증", risks: "변경 검토",
+    verify: "변경 검증", contracts: "변경 계약", verification: "통합 검증", arena: "Arena", architecture: "아키텍처 검증", risks: "변경 검토",
     agents: "에이전트 허브", memory: "프로젝트 기억", tasks: "작업 센터",
     handoff: "인수인계", context: "컨텍스트 검토", performance: "성능",
   };
