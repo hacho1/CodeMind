@@ -21,6 +21,10 @@ import { seedDemo } from "./demo.ts";
 import { Contracts } from "./contracts.ts";
 import { contractDecision, contractDetail, contractReview, contractSpec, contractVersion } from "./contract-schema.ts";
 import { contractDemo, demoSteps } from "./contract-demo.ts";
+import { Arena } from "./arena.ts";
+import { arenaCreate, arenaDecision, arenaId, arenaParticipantOutcome, arenaReview, arenaRotate } from "./arena-schema.ts";
+import { completeArenaDemo, prepareArenaDemo } from "./arena-demo.ts";
+import { arenaReport, revisionInstructions } from "./arena-report.ts";
 
 if (!parentPort) throw new Error("CodeMind dashboard needs an analysis worker.");
 const channel = parentPort;
@@ -78,6 +82,7 @@ const operation = z.discriminatedUnion("name", [
 const localUser = { channel: "dashboard", label: "local-user" } as const;
 const collaboration = new Collaboration(workspace);
 const contracts = new Contracts(workspace, () => collaboration.store, approved);
+const arena = new Arena(workspace, collaboration, contracts);
 if (demo && workspace.current) {
   try { seedDemo(workspace.root, collaboration); }
   catch (error) { storedError = String(error); }
@@ -134,6 +139,48 @@ function handleContract(value: unknown) {
   }
 }
 
+const arenaOperation = z.discriminatedUnion("name", [
+  z.strictObject({ name: z.literal("arena_list"), offset: z.number().int().min(0).max(2000).default(0) }),
+  z.strictObject({ name: z.literal("arena_create"), input: arenaCreate }),
+  z.strictObject({ name: z.literal("arena_snapshot"), input: arenaId }),
+  z.strictObject({ name: z.literal("arena_local_packet"), input: arenaId.extend({ level: z.enum(["summary", "evidence", "source"]),
+    offset: z.number().int().min(0).max(2000).default(0) }) }),
+  z.strictObject({ name: z.literal("arena_decide"), input: arenaDecision }),
+  z.strictObject({ name: z.literal("arena_judge"), input: arenaReview }),
+  z.strictObject({ name: z.literal("arena_rotate"), input: arenaRotate }),
+  z.strictObject({ name: z.literal("arena_participant_outcome"), input: arenaParticipantOutcome }),
+  z.strictObject({ name: z.literal("arena_export"), input: arenaId }),
+  z.strictObject({ name: z.literal("arena_revision_brief"), input: arenaId }),
+  z.strictObject({ name: z.literal("arena_demo"), step: z.enum(["prepare", "publish", "repair"]),
+    id: z.uuid().optional(), runTests: z.boolean().default(false) }),
+]);
+
+function handleArena(value: unknown) {
+  const action = arenaOperation.parse(value);
+  if (!desktop) {
+    if (action.name === "arena_list") return { desktop: false };
+    throw new Error("Open Arena in CodeMind Desktop to manage review data.");
+  }
+  switch (action.name) {
+    case "arena_list": return { ...arena.list(action.offset), desktop: true, demo: !!demo, approved, contracts: contracts.list({ limit: 30 }).items };
+    case "arena_create": return arena.create(action.input);
+    case "arena_snapshot": return arena.snapshot(action.input.id);
+    case "arena_local_packet": return arena.localPacket(action.input.id, action.input.level, action.input.offset);
+    case "arena_decide": return arena.decide(action.input);
+    case "arena_judge": return arena.userReview(action.input);
+    case "arena_rotate": return arena.rotate(action.input);
+    case "arena_participant_outcome": return arena.participantOutcome(action.input);
+    case "arena_export": return arenaReport(arena.snapshot(action.input.id));
+    case "arena_revision_brief": return { text: revisionInstructions(arena.snapshot(action.input.id)) };
+    case "arena_demo": {
+      if (!demo) throw new Error("Open the CodeMind-managed Inventory demo first.");
+      if (action.step !== "prepare" && !action.id) throw new Error("Select an Arena demo session.");
+      return action.step === "publish" ? completeArenaDemo(arena, action.id!) :
+        prepareArenaDemo(workspace.root, arena, contracts, action.runTests, closing.signal, action.step === "repair" ? action.id : undefined);
+    }
+  }
+}
+
 async function handleCollaboration(value: unknown) {
   const action = collaborationOperation.parse(value);
   switch (action.name) {
@@ -167,6 +214,7 @@ function collaborationVersion() {
 
 async function dispatch(value: unknown) {
   if (value && typeof value === "object" && "name" in value && typeof value.name === "string" && value.name.startsWith("contract_")) return handleContract(value);
+  if (value && typeof value === "object" && "name" in value && typeof value.name === "string" && value.name.startsWith("arena_")) return handleArena(value);
   if (value && typeof value === "object" && "name" in value && typeof value.name === "string" && value.name.startsWith("collab_")) return handleCollaboration(value);
   const request = operation.parse(value);
   const index = workspace.current;

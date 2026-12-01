@@ -39,7 +39,7 @@ const defaults = {
   tests: { kind: "tests", files: [] }, manual: { kind: "manual" },
 };
 
-export function contractViews({ request, render, navigate, state, element, group, card, button, list, disclosure, openLocation }) {
+export function contractViews({ request, render, navigate, state, element, group, card, button, list, disclosure, openLocation, openArena }) {
   let selected = "", taskFilter, taskHint, form, preview, approval, reviewReport, selectedEvidence, exportPacket, historyOpen = false, pending = false;
   let lastFresh;
   const change = () => {
@@ -250,7 +250,7 @@ export function contractViews({ request, render, navigate, state, element, group
         list(report.coverage.gaps.map(({ path, reason }) => element("code", "path", path + " · " + reason)), "")),
       ctl(text("Preview export", "내보내기 미리보기"), async () => {
         exportPacket = exportReport(contract, report, await allEvidence(contract.id, report.id));
-      }));
+      }), data.desktop && report.fresh && button(text("Review in Arena", "Arena에서 검토"), () => openArena(contract.id, contract.revision)));
     panel.id = "contract-validation-results";
     return panel;
   }

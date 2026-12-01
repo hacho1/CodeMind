@@ -41,13 +41,18 @@ test("desktop opens isolated workspaces, verifies MCP and exercises the bundled 
     await delay(500);
     const encoded = await app.evaluate(async ({ BrowserWindow }) => {
       const contents = BrowserWindow.getAllWindows()[0].webContents;
-      const image = await new Promise((done, fail) => {
-        const painted = (_event, _region, frame) => { clearTimeout(timer); done(frame); };
-        const timer = setTimeout(() => { contents.removeListener("paint", painted); fail(new Error("No off-screen paint event")); }, 5000);
-        contents.once("paint", painted);
-        contents.invalidate();
+      return new Promise((done, fail) => {
+        const cleanup = () => { clearTimeout(timer); clearInterval(redraw); contents.removeListener("paint", painted); };
+        const painted = (_event, _region, frame) => {
+          if (frame.isEmpty() || frame.getSize().width < 600) return;
+          const png = frame.toPNG();
+          if (png.length < 1000) return;
+          cleanup(); done(png.toString("base64"));
+        };
+        const timer = setTimeout(() => { cleanup(); fail(new Error("No complete off-screen frame")); }, 6500);
+        const redraw = setInterval(() => contents.invalidate(), 100);
+        contents.on("paint", painted);
       });
-      return image.toPNG().toString("base64");
     });
     assert.ok(encoded.length > 1000, "The Electron window did not produce a screenshot");
     await writeFile(join(output, name + ".png"), Buffer.from(encoded, "base64"));
@@ -287,6 +292,46 @@ test("desktop opens isolated workspaces, verifies MCP and exercises the bundled 
     await view().getByText("The user accepted the verified report.", { exact: true }).waitFor();
     await contractButton("Show history");
     await frameHeading("Revision and decision history").waitFor();
+
+    await navigate("Arena");
+    await frameHeading("Arena").waitFor();
+    await press(view().getByRole("checkbox", { name: "Approve node --test test/inventory.test.mjs for demo verification" }));
+    await contractButton("Prepare Inventory review demo");
+    await frameHeading("Independent reports are sealed").waitFor({ timeout: 55_000 });
+    const sealedId = await view().getByRole("combobox", { name: "Arena session" }).inputValue();
+    assert.equal((await query("arena_snapshot", { input: { id: sealedId } })).findings.length, 0);
+    await contractButton("Publish scripted reviewer reports");
+    await frameHeading("Review board").waitFor();
+    const apiFinding = view().locator(".arena-finding").filter({ hasText: "Public API signature changed" });
+    await apiFinding.getByText("Confirmed", { exact: true }).waitFor();
+    await apiFinding.getByText("Disputed", { exact: true }).waitFor();
+    await view().locator(".arena-finding").filter({ hasText: "Inventory storage file changed" })
+      .getByText("Contradicted", { exact: true }).waitFor();
+    await view().locator(".arena-finding").filter({ hasText: "Simultaneous updates could duplicate inventory" })
+      .getByText("Unverified", { exact: true }).waitFor();
+    await frameHeading("Review board").evaluate((item) => {
+      item.style.scrollMarginTop = "72px";
+      item.scrollIntoView({ block: "start" });
+    });
+    await save("arena-review");
+    await contractButton("Review evidence and decide");
+    await contractButton("Request additional test");
+    await contractButton("Request revision");
+    await contractButton("Show revision instructions");
+    await view().getByText(/Revision brief for Arena/).waitFor();
+    await contractButton("Preview final report");
+    const arenaExport = await query("arena_export", { input: { id: sealedId } });
+    assert.match(arenaExport.markdown, /Public API signature changed/);
+    assert.equal(arenaExport.report.session.recordedStatus, "revision-requested");
+    assert.ok(arenaExport.report.submissions.every(({ author }) => author.origin === "demo-fixture"));
+    await contractButton("Repair demo and open follow-up");
+    await frameHeading("Independent reports are sealed").waitFor({ timeout: 55_000 });
+    const followId = await view().getByRole("combobox", { name: "Arena session" }).inputValue();
+    assert.notEqual(followId, sealedId);
+    assert.equal((await query("arena_snapshot", { input: { id: sealedId } })).session.status, "stale");
+    await contractButton("Publish scripted reviewer reports");
+    await frameHeading("Review board").waitFor();
+    assert.equal((await query("arena_snapshot", { input: { id: followId } })).verification.outcome, "review-required");
     await app.close();
     app = undefined;
     await assert.rejects(fetch(backendURL + "/api/status"), "Project server must exit with its desktop owner");
@@ -320,6 +365,8 @@ test("desktop opens isolated workspaces, verifies MCP and exercises the bundled 
     await save("korean-light");
     await navigate("변경 계약");
     await frameHeading("변경 계약").waitFor();
+    await navigate("Arena");
+    await view().getByRole("button", { name: "새 Arena 검토", exact: true }).waitFor();
     const copiedDemoURL = await window.locator("iframe").getAttribute("src");
     await press(window.getByText("데모 가이드", { exact: true }));
     await press(window.getByRole("button", { name: "데모 초기화", exact: true }));

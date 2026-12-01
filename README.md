@@ -6,6 +6,7 @@ CodeMind is a Windows desktop workspace for defining what a coding agent may cha
 
 - Explore compiler-resolved file and symbol relationships in **Code Map**. Use **Impact Analysis** to review prioritized changes before editing.
 - Define allowed paths, protected code, and acceptance criteria in **Change Contract**. Approve a baseline, review observed edits and verification results, and record your final decision. [Change Contract guide](docs/CHANGE_CONTRACT.md)
+- In **Arena**, use independent coding sessions to review one pinned snapshot. Compare published findings with direct observations and record the user's decision. [Arena guide](docs/ARENA.md)
 - Capture a baseline and compare diagnostics and user-defined architecture rules. Run listed Node tests after explicit approval.
 - Register CodeMind in **Agent Hub** using a project-scoped MCP profile. Keep rules, decisions, tasks, and handoffs with the project.
 
@@ -13,15 +14,17 @@ CodeMind is a Windows desktop workspace for defining what a coding agent may cha
 
 The Windows x64 package targets Windows 10/11. The release build has been exercised on Windows 11. It includes Node.js for analysis and MCP. Git enables branch, diff, and commit context. Static analysis and the bundled demo work without Git.
 
-Run `CodeMind-0.6.0-Setup-x64.exe` from the prepared distribution. Launch **CodeMind** from Start and choose **Open Project** or **Try Demo**. The installer and portable archive have SHA-256 checksums. GitHub Release publication is pending. [Installation](docs/INSTALLATION.md) · [Quick start](docs/QUICKSTART.md)
+Run `CodeMind-0.7.0-Setup-x64.exe` from the prepared distribution. Launch **CodeMind** from Start and choose **Open Project** or **Try Demo**. The installer and portable archive have SHA-256 checksums. GitHub Release publication is pending. [Installation](docs/INSTALLATION.md) · [Quick start](docs/QUICKSTART.md)
 
-![CodeMind 0.6 Desktop showing validation findings from the Inventory contract demo](docs/images/codemind-0.6-contract.png)
+![CodeMind 0.7 Arena showing published findings from the scripted Inventory demo](docs/images/codemind-0.7-arena.png)
 
 In a trusted project, choose **Agent Hub**, select your agent, review the registration, and run **Verify local MCP**. Open a new session in the agent to check provider-side tool use. Connected agents can send the data they receive to their providers. [MCP connection guide](docs/MCP_SETUP.md)
 
 On the 0.4.1 synthetic 72-file task, the analyzer found all 19 required files. Of its 21 priority candidates, 19 were required. The holdout priority list had four correct candidates out of six. Earlier Codex comparisons observed the same number of missed edits. In 0.6, the 20 defined contract scenarios matched their expected outcomes, and one independent Codex run used the contract tools and edited only an authorized UI file. [0.6 validation](docs/0.6_VALIDATION.md) · [0.4.1 measurements](docs/0.4.1_VALIDATION.md) · [0.5 validation](docs/0.5_VALIDATION.md) · [Known limitations](docs/KNOWN_LIMITATIONS.md)
 
 The repository currently has no separate first-party license. Bundled components carry their own licenses. [Third-party notices](THIRD_PARTY_NOTICES)
+
+The Arena report records the 0.7 regression suite and the scope and outcomes of the coding-review trial. [0.7 validation](docs/0.7_VALIDATION.md)
 
 [0.4 performance](docs/PERFORMANCE.md) · [0.3 validation](docs/0.3_VALIDATION.md) · [Benchmark history](docs/BENCHMARK.md)
 

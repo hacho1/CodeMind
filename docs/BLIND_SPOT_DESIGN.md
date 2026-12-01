@@ -4,4 +4,4 @@ Blind Spot Detector is planned for 0.8. Its starting input is the current approv
 
 For each gap, preserve the requirement ID, evidence IDs, reason, checked scope, and next candidate verification step. Report which results are observable on the current snapshot. An unresolved runtime edge or unchanged public signature can motivate a new test or inspection. Code outside the declared contract or analyzed environment can contain additional gaps.
 
-0.6 already exposes per-condition `unverified`, `inconclusive`, `manual-review`, and `stale` states, report freshness, and change coverage. Cross-review synthesis and broader discovery are part of the planned 0.8 work. [0.6 Evidence Model](EVIDENCE_MODEL.md)
+0.6 exposes per-condition states, freshness, and change coverage. Arena 0.7 adds per-Finding evidence, disagreement and author, reviewer `unchecked` notes, test execution, and desktop decision events. Carry the original `stamp` and source type into each identified gap. Respect independent report visibility before publication. Further discovery and prioritization are planned for 0.8. [Evidence Model](EVIDENCE_MODEL.md)

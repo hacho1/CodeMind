@@ -12,6 +12,7 @@
 - 0.4.1에서 Codebase Memory로 호출 경로와 커버리지를 확인했다. 현재 소스와 테스트를 직접 대조했다. 독립 Codex 실행은 별도 합성 사본에서 CodeMind를 호출하고 코드를 수정했다. 종료 상태와 토큰은 CLI 이벤트에서, 기능 통과 여부는 각 작업 트리의 코드에 대해 별도 프로세스의 실행 결과에서 읽었다. [0.4.1 검증 결과](0.4.1_VALIDATION.md)
 - 0.5 데스크톱 개발에는 Codex, Codebase Memory, Electron과 Playwright를 사용했다. 설치와 실행 결과는 Windows에서 실행한 패키지와 실제 시험 기록에 근거한다. 데모 인수인계에는 준비된 예제라는 출처를 표시한다. [0.5 검증 결과](0.5_VALIDATION.md)
 - 0.6에서는 Codex와 Codebase Memory로 기존 Guardian, 저장소, 데스크톱 워커 및 MCP 경계를 확인했다. 통제된 위반은 시험 코드가 삽입했다. 별도 `gpt-6.2-sol` 세션의 작업은 로컬 MCP 호출 로그, 직접 확인한 소스 변경, 실제 승인 테스트 결과로 검증했다. [0.6 검증 결과](0.6_VALIDATION.md)
+- 0.7에서는 Codex와 Codebase Memory로 검토 및 권한 흐름을 구현했고, Playwright 및 실제 STDIO 도구로 확인했다. 실제 모델 비교에는 고정된 합성 Inventory 과제와 독립 Codex 실행을 사용했다. 모델 제출, 준비된 데모 보고서와 독립 테스트 결과는 각각 출처를 기록했다. [0.7 검증 결과](0.7_VALIDATION.md)
 
 ## 직접 의존성
 

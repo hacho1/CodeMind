@@ -8,8 +8,9 @@ import { localStatePath } from "./state.ts";
 import { containsSecret } from "./redaction.ts";
 export { containsSecret } from "./redaction.ts";
 
+type ArenaRecord = "arena-packet" | "arena-submission" | "arena-response" | "arena-decision";
 export type RecordType = "memory" | "task" | "handoff" | "contract" | "contract-revision" | "contract-baseline" |
-  "contract-report" | "contract-event";
+  "contract-report" | "contract-event" | "arena" | ArenaRecord;
 export type RecordInfo = {
   id: string;
   projectId: string;
@@ -65,6 +66,8 @@ export class ProjectStore {
         CREATE INDEX IF NOT EXISTS records_order ON records(kind, updated_at DESC, id);
         CREATE INDEX IF NOT EXISTS records_contract ON records(kind, json_extract(data, '$.contractId'), updated_at DESC, id)
           WHERE kind IN ('contract-revision', 'contract-baseline', 'contract-report', 'contract-event');
+        CREATE INDEX IF NOT EXISTS records_arena ON records(kind, json_extract(data, '$.arenaId'), updated_at, id)
+          WHERE kind IN ('arena-packet', 'arena-submission', 'arena-response', 'arena-decision');
       `);
       this.transaction(() => {
         this.#db.prepare("INSERT OR IGNORE INTO metadata VALUES ('project', ?)").run(this.projectId);
@@ -118,6 +121,12 @@ export class ProjectStore {
     const items = this.#db.prepare("SELECT data FROM records" + where + " ORDER BY updated_at DESC, id LIMIT ? OFFSET ?")
       .all(...args, limit, offset).map(({ data }) => JSON.parse(String(data)) as Stored<T>);
     return { total, offset, limit, nextOffset: offset + items.length < total ? offset + items.length : null, items };
+  }
+
+  forArena<T>(kind: ArenaRecord, arenaId: string) {
+    return this.#db.prepare("SELECT data FROM records WHERE kind IN ('arena-packet', 'arena-submission', 'arena-response', 'arena-decision') " +
+      "AND kind = ? AND json_extract(data, '$.arenaId') = ? ORDER BY updated_at, id")
+      .all(kind, arenaId).map(({ data }) => JSON.parse(String(data)) as Stored<T>);
   }
 
   list<T>(kind: RecordType, { query = "", filter = "", offset = 0, limit = 20 } = {}) {

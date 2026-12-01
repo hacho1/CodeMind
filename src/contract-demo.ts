@@ -4,10 +4,11 @@ import { join } from "node:path";
 import { physicalPath } from "./contract-snapshot.ts";
 import type { ContractSpecInput } from "./contract-schema.ts";
 
-export const demoSteps = ["prepare", "normal", "outside", "protected", "architecture", "repair"] as const;
+export const demoSteps = ["prepare", "normal", "outside", "protected", "architecture", "repair", "arena", "arena-repair"] as const;
 const ui = "src/ui/summary.ts";
 const service = "src/service/value.ts";
 const types = "src/types.ts";
+const api = "src/api.ts";
 const safeUi = 'import { inventoryValueForDisplay } from "../service/value.ts";\n\nexport function summary(): string {\n  return "Inventory value: $" + inventoryValueForDisplay();\n}\n';
 const styledUi = safeUi.replace('  return "Inventory value: $" +', '  const displayLabel = "Inventory value: $";\n  return displayLabel +');
 const normalized = (text: string) => text.replaceAll("\r\n", "\n");
@@ -22,22 +23,26 @@ export function contractDemo(root: string, step: typeof demoSteps[number]) {
   const originalUi = template(ui), originalService = template(service), originalTypes = template(types);
   const newPrice = originalService.replace("item.count * item.unitPrice", "item.count * item.unitPrice * 2");
   const newTypes = originalTypes.trimEnd() + "\n\n// Deliberate edit beyond the demo's approved UI scope.\n";
+  const originalApi = template(api);
+  const apiVariant = originalApi.replace("inventoryReport()", 'inventoryReport(_format?: "compact")');
   const variants = [
-    { file: ui, expected: [originalUi, safeUi, styledUi], next: step === "architecture" ? originalUi : ["normal", "repair"].includes(step) ? styledUi : safeUi },
-    { file: service, expected: [originalService, newPrice], next: step === "protected" ? newPrice : originalService },
+    { file: ui, expected: [originalUi, safeUi, styledUi], next: ["architecture", "arena"].includes(step) ? originalUi : ["normal", "repair", "arena-repair"].includes(step) ? styledUi : safeUi },
+    { file: service, expected: [originalService, newPrice], next: ["protected", "arena"].includes(step) ? newPrice : originalService },
     { file: types, expected: [originalTypes, newTypes], next: step === "outside" ? newTypes : originalTypes },
+    ...(["arena", "arena-repair"].includes(step) ? [{ file: api, expected: [originalApi, apiVariant], next: step === "arena" ? apiVariant : originalApi }] : []),
   ].map((entry) => {
     const path = join(root, physicalPath(root, entry.file));
-    const current = normalized(readFileSync(path, "utf8"));
+    const raw = readFileSync(path, "utf8");
+    const current = normalized(raw);
     if (!entry.expected.includes(current)) throw new Error("An example file contains custom edits. Reset from the desktop demo guide to use a fresh copy.");
-    return { ...entry, path, current };
+    return { ...entry, path, current, raw };
   });
-  for (const { file, path, current, next } of variants) {
+  for (const { file, path, current, raw, next } of variants) {
     if (current === next) continue;
     const temp = path + "." + randomUUID() + ".tmp";
     try {
-      writeFileSync(temp, next, { flag: "wx" });
-      if (physicalPath(root, file) !== file || normalized(readFileSync(path, "utf8")) !== current) throw new Error("Demo source changed during the edit.");
+      writeFileSync(temp, raw.includes("\r\n") ? next.replaceAll("\n", "\r\n") : next, { flag: "wx" });
+      if (physicalPath(root, file) !== file || readFileSync(path, "utf8") !== raw) throw new Error("Demo source changed during the edit.");
       renameSync(temp, path);
     } finally { rmSync(temp, { force: true }); }
   }

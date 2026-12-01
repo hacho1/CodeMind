@@ -13,3 +13,7 @@ Each item specifies `kind`, `method`, `at`, `status`, `paths`, and `summary`. Wh
 Project Memory, Tasks, Handoffs, and new contract records share the project's SQLite `records` table. The schema marker remains `1` because the migration is additive. A partial index over contract record types links their revision, baseline, report, and event history. The mutable head uses compare-and-swap with the store record version. That version is distinct from the user-approved contract revision. Approval, comparison reports, and decision events retain their revision association.
 
 For integrations, use the complete scope stamp, the report ID, and the result's evidence IDs. A bare matching title, path, severity, or textual agent assertion is insufficient to reattach evidence. Pagination and coverage gaps remain part of the interface. [Arena design](ARENA_DESIGN.md) · [Blind Spot Detector design](BLIND_SPOT_DESIGN.md)
+
+## Arena in 0.7
+
+An Arena Finding includes an Arena Session ID, a pinned report, an immutable submission and author, a requirement ID, and a proposed severity. Citations resolve in the frozen report. The verifier exposes `status`, `reason`, and `observedIds` for a typed assertion. Responses, related claims, and user severity judgments remain separate records. The desktop snapshot exposes `fresh`, historical status, original reports and responses, and verification coverage. Authorized MCP participants can read published verification with `get_arena_session`. [Arena architecture](ARENA_DESIGN.md)

@@ -26,9 +26,10 @@ function git(root: string, args: string[], maxBuffer = 2_000_000) {
   return run.status === 0 ? run.stdout : null;
 }
 
-export function changeExcerpt(root: string, file: string) {
+export function changeExcerpt(root: string, file: string, base = "HEAD") {
   const path = relativeFile(root, file);
-  const diff = git(root, ["--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=2", "HEAD", "--", path], 64_000);
+  if (base !== "HEAD" && !shaPattern.test(base)) throw new Error("Use a valid Git base commit.");
+  const diff = git(root, ["--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=2", base, "--", path], 64_000);
   if (!diff) return undefined;
   const lines = diff.split(/\r?\n/);
   const hunk = lines.findIndex((line) => line.startsWith("@@ "));

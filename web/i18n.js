@@ -525,7 +525,7 @@ for (const label of document.querySelectorAll("[data-i18n]")) label.textContent 
 if (embedded && language === "ko") {
   const navNames = {
     overview: "개요", map: "코드 맵", impact: "변경 영향 분석", live: "실시간 변경",
-    verify: "변경 검증", contracts: "변경 계약", architecture: "아키텍처 검증", risks: "변경 검토",
+    verify: "변경 검증", contracts: "변경 계약", arena: "Arena", architecture: "아키텍처 검증", risks: "변경 검토",
     agents: "에이전트 허브", memory: "프로젝트 기억", tasks: "작업 센터",
     handoff: "인수인계", context: "컨텍스트 검토", performance: "성능",
   };

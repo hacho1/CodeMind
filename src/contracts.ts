@@ -26,6 +26,8 @@ type Validation = ReturnType<typeof evaluateContract> & {
   indexFingerprint: string | null; scope: string; stale: boolean; outcome: ReturnType<typeof reportOutcome>;
 };
 type Report = Stored<Validation>;
+export type ArenaContractStamp = { projectId: string; contractId: string; contractRevision: number; reportId: string;
+  taskId: string | null; baselineId: string; fingerprint: string; scope: string; branch: string | null; commit: string | null };
 const user: Actor = { channel: "dashboard", label: "local-user" };
 const active: Workflow[] = ["active", "pending-verification", "revision-requested"];
 
@@ -96,6 +98,32 @@ export class Contracts {
   #reportSummary(report: Report, fresh: boolean) {
     const { evidence, ...value } = report;
     return { ...value, evidenceCount: evidence.length, fresh, recordedOutcome: report.outcome, outcome: fresh ? report.outcome : "stale" };
+  }
+
+  reviewSnapshot(id: string, revision: number, reportId?: string) {
+    const row = this.#row(id);
+    this.#checkScope(row);
+    if (row.contractRevision !== revision || ["draft", "cancelled"].includes(row.status)) throw new Error("Use the current approved contract revision.");
+    const report = this.#report(row, reportId);
+    if (!report || report.stale || !report.fingerprint || report.baselineId !== row.baselineId ||
+      report.contractRevision !== revision || report.scope !== row.scope) throw new Error("Select a current contract verification report.");
+    const observation = observeContract(this.#workspace);
+    if (observation.fingerprint !== report.fingerprint) throw new Error("Revalidate the contract against the current sources before reviewing.");
+    const { spec } = this.#definition(row);
+    const base = this.#basis(row);
+    const stamp: ArenaContractStamp = { projectId: row.projectId, contractId: id, contractRevision: revision, reportId: report.id,
+      taskId: row.taskId, baselineId: base.id, fingerprint: report.fingerprint, scope: row.scope, branch: report.git.branch, commit: base.git.commit };
+    return { stamp, observation, spec, base, report };
+  }
+
+  reviewCurrent(stamp: ArenaContractStamp) {
+    try {
+      if (stamp.projectId !== this.store.projectId || stamp.scope !== this.scope) return false;
+      const row = this.#row(stamp.contractId);
+      const report = this.#report(row, stamp.reportId);
+      return !!report && row.contractRevision === stamp.contractRevision && row.baselineId === stamp.baselineId &&
+        row.status !== "cancelled" && report.fingerprint === stamp.fingerprint && this.#fresh(row, report);
+    } catch { return false; }
   }
 
   detail(input: z.output<typeof contractDetail>) {

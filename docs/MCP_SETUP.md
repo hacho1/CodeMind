@@ -37,7 +37,18 @@
 | `check_contract_scope` | Collaboration, Full | 승인 기준으로 후보 경로를 미리 대조한다. 심볼 단위 권한은 실제 변경 비교가 필요할 수 있다. |
 | `record_contract_statement` | 쓰기를 허용한 Collaboration, Full | 미검증 주장, 계약 수정 제안이나 검증 요청을 기록한다. |
 
-기본 조회 전용으로 Essential 15개, Collaboration 15개, Full 32개를 노출한다. 쓰기를 허용하면 Collaboration은 22개, Full은 39개다. 에이전트는 현재 계약 번호로 조회하고 실제 성공 근거와 `fresh` 값을 확인한다. 계약 승인, 테스트 실행 및 결과 수용은 Desktop에서 사용자가 수행한다. [계약 사용법](CHANGE_CONTRACT.md) · [근거 모델](EVIDENCE_MODEL.md)
+0.7 기본 조회 전용 도구는 Essential 15개, Collaboration 17개, Full 34개다. 쓰기를 허용하면 Collaboration 26개와 Full 43개가 노출된다. 에이전트는 현재 계약 번호와 `fresh` 값을 확인한다. 계약 승인, 테스트 실행 및 최종 수용은 Desktop에서 사용자가 수행한다. [계약 사용법](CHANGE_CONTRACT.md) · [근거 모델](EVIDENCE_MODEL.md)
+
+## Arena 도구
+
+| 도구 | 권한 | 용도 |
+| --- | --- | --- |
+| `get_review_packet` | Collaboration 또는 Full 읽기 | 초대받은 역할에서 Summary, Evidence 또는 허용된 Source의 페이지를 조회한다. |
+| `get_arena_session` | Collaboration 또는 Full 읽기 | Overview와 공개된 Reports, Findings, Verification, Discussion을 읽는다. |
+| `submit_review` | Collaboration 또는 Full 쓰기 | 역할 참여 또는 빌더·검토자의 최초 보고서를 기록한다. |
+| `submit_review_response` | Collaboration 또는 Full 쓰기 | 공개 후 Finding ID에 연결된 반론과 근거 요청을 기록한다. |
+
+모든 Arena 도구에는 `id`, 승인된 계약 `revision`, 역할별 `token`을 보낸다. 초대 지시문은 배정된 세션에만 붙여넣는다. 재접속에는 데스크톱에서 초대를 새로 발급한다. 사용자 승인 및 테스트 실행은 Desktop에서 이루어진다. 기존 에이전트가 Essential에 있으면 Agent Hub에서 Collaboration 또는 Full을 적용하고 새로 연결한다. [Arena 사용법](ARENA.md)
 
 ## Agent Hub에서 연결
 

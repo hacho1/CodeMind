@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0
+
+- Added Arena Assisted Review with independent role invitations, pinned review packets, sealed submissions, and findings linked to observed evidence.
+- Added bounded cross review, user judgments, recorded exceptions, revision briefs, and JSON and Markdown reports.
+- Extended Collaboration and Full MCP profiles with Arena access and submission tools. Added a scripted Inventory Arena demo.
+- Added an additive SQLite index migration and Windows packaging checks. Preserved demo file line endings when reverting examples to their baseline.
+
+[Arena](docs/ARENA.md) · [0.7 validation](docs/0.7_VALIDATION.md)
+
 ## 0.6.0
 
 - Added desktop Change Contract drafts, revision approval and activation, requirements, and recorded user decisions.

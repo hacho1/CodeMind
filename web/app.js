@@ -2,6 +2,7 @@ import { collaborationViews } from "/collaboration.js";
 import { analysisViews } from "/analysis.js";
 import { language, t } from "/i18n.js";
 import { contractViews } from "/contracts.js";
+import { arenaViews } from "/arena.js";
 
 const outlet = document.querySelector("#view");
 const notice = document.querySelector("#notice");
@@ -60,6 +61,8 @@ const titles = {
   verify: ["Change Guardian", t("기준점과 비교해 새 오류와 검토가 필요한 코드를 확인합니다.")],
   contracts: language === "ko" ? ["변경 계약", "수정 허용 범위와 보호 조건을 정하고 실제 검증 근거를 검토합니다."] :
     ["Change Contract", "Define what may change and review the evidence before accepting results."],
+  arena: language === "ko" ? ["Arena", "동일한 소스 기준에서 독립 검토 결과와 실제 근거를 비교합니다."] :
+    ["Arena", "Compare independent reviews and observed evidence on the same source snapshot."],
   architecture: ["Architecture Guardian", t("프로젝트의 규칙과 실제 의존 관계를 대조합니다.")],
   risks: ["Change Inspector", t("공개 API, 코드 관계와 검증 근거의 변화를 확인합니다.")],
   performance: ["Performance", t("실측 분석 시간과 캐시·컴파일러 구성의 상태를 확인합니다.")],
@@ -115,7 +118,8 @@ async function refresh(force = false) {
     const collaborationChanged = prior?.collaborationVersion !== next.collaborationVersion;
     if (force || !prior || prior.status.revision !== next.status.revision ||
       (["overview", "agents"].includes(state.view) && activityChanged && !writing) ||
-      (["memory", "tasks", "handoff", "agents"].includes(state.view) && collaborationChanged && !writing)) await render();
+      (["memory", "tasks", "handoff", "agents"].includes(state.view) && collaborationChanged && !writing) ||
+      (state.view === "arena" && collaborationChanged && !writing && !arenaUI.editing())) await render();
   } catch (error) {
     notice.hidden = false;
     notice.dataset.state = "error";
@@ -589,7 +593,8 @@ function agents() {
       element("pre", "output", "codex mcp add codemind -- node " + [serverEntry, root].map((path) => JSON.stringify(path.replaceAll("\\", "/"))).join(" "))));
 }
 
-const contractUI = contractViews({ request, render, navigate: nav, state, element, group, card, button, list, disclosure, openLocation });
+const arenaUI = arenaViews({ request, render, navigate: nav, state, element, group, card, button, list, disclosure, openLocation });
+const contractUI = contractViews({ request, render, navigate: nav, state, element, group, card, button, list, disclosure, openLocation, openArena: arenaUI.fromContract });
 const shared = collaborationViews({ request, render, refresh, navigate: nav, state, element, group, card, button, list, disclosure, time, openContract: contractUI.forTask });
 const analysis = analysisViews({ request, render, state, element, group, card, button, list, disclosure, openLocation });
 
@@ -602,7 +607,8 @@ async function render() {
   try {
     if (state.progress) paintStatus(state.progress);
     if (!state.data?.overview) { outlet.replaceChildren(head, element("p", "empty", t("분석 결과를 기다리고 있습니다."))); return; }
-    const views = { overview, map: codeMap, impact, live, verify: guardian, contracts: contractUI.changeContract, ...analysis, ...shared, agents: () => shared.agents(agents()) };
+    const views = { overview, map: codeMap, impact, live, verify: guardian, contracts: contractUI.changeContract, arena: arenaUI.view,
+      ...analysis, ...shared, agents: () => shared.agents(agents()) };
     const content = await views[state.view]();
     if (id === renderId) outlet.replaceChildren(head, content);
   } catch (error) {

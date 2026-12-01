@@ -13,6 +13,7 @@ const collaboration = new Set([
   "get_validation_report", "get_index_status", "record_project_decision", "start_task", "record_task_progress",
   "create_handoff", "accept_handoff", "finish_task",
   "get_active_contract", "get_contract_details", "check_contract_scope", "record_contract_statement",
+  "get_arena_session", "get_review_packet", "submit_review", "submit_review_response",
 ]);
 
 export function exposesTool(profile: ToolProfile, name: string) {

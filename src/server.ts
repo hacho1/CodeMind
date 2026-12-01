@@ -6,6 +6,8 @@ import { Collaboration } from "./collaboration.ts";
 import { registerCollaboration } from "./mcp-collaboration.ts";
 import { Contracts } from "./contracts.ts";
 import { registerContracts } from "./mcp-contracts.ts";
+import { Arena } from "./arena.ts";
+import { registerArena } from "./mcp-arena.ts";
 import { registerAnalysis } from "./mcp-analysis.ts";
 import { containsSecret } from "./project-store.ts";
 import { relatedTests, testEvidenceCurrent } from "./guardian.ts";
@@ -28,7 +30,7 @@ if (!directory || new Set(extra).size !== extra.length || profiles.length > 1 ||
 }
 const allowWrites = extra.includes("--allow-writes");
 const workspace = new Workspace(directory, undefined, { scope: scopes[0] ? analysisScopeSchema.parse(JSON.parse(scopes[0].slice(8))) : undefined });
-const serverVersion = "0.6.0";
+const serverVersion = "0.7.0";
 const collaboration = new Collaboration(workspace);
 const session = randomUUID();
 let client: string | undefined;
@@ -189,7 +191,9 @@ serveStdio(() => {
   registerCollaboration(tool, collaboration, () => ({ channel: "mcp", label: client ?? "unknown-client", session }),
     allowWrites && profile !== "essential", profile);
   registerAnalysis(tool, workspace, collaboration);
-  registerContracts(tool, new Contracts(workspace, () => collaboration.store), () =>
-    ({ channel: "mcp", label: client ?? "unknown-client", session }));
+  const contracts = new Contracts(workspace, () => collaboration.store);
+  const actor = () => ({ channel: "mcp" as const, label: client ?? "unknown-client", session });
+  registerContracts(tool, contracts, actor);
+  registerArena(tool, new Arena(workspace, collaboration, contracts), actor);
   return server;
 });
