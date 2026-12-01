@@ -9,7 +9,7 @@ import { compactChanges, compareSnapshots, type Workspace } from "./workspace.ts
 
 export function architectureReport(workspace: Workspace, bounds: Page = {}) {
   const index = workspace.refresh();
-  const saved = baseline(workspace.root);
+  const saved = baseline(workspace.root, workspace.scopeKey);
   const touched = saved ? compareSnapshots(saved.snapshot, index.snapshot).files.flatMap(({ path, from }) => from ? [from, path] : [path]) : [];
   const result = inspectArchitecture(index, saved?.snapshot, reviewedPaths(index, saved ?? undefined, touched));
   return {
@@ -25,7 +25,7 @@ export function architectureReport(workspace: Workspace, bounds: Page = {}) {
 
 export function changeRisks(workspace: Workspace, bounds: Page = {}, collaboration?: Collaboration) {
   const index = workspace.refresh();
-  const saved = baseline(workspace.root);
+  const saved = baseline(workspace.root, workspace.scopeKey);
   const recent = workspace.changes.at(-1);
   const before = saved?.snapshot ?? recent?.before;
   const changes = before && compareSnapshots(before, index.snapshot);
@@ -53,7 +53,7 @@ export function changeRisks(workspace: Workspace, bounds: Page = {}, collaborati
   }).filter(({ total }) => total >= 4).sort((a, b) => b.total - a.total);
   const priorCycles = new Set(findCycles((before?.relations ?? []).filter(({ from, to }) => from.startsWith("file:") && to.startsWith("file:"))).map((cycle) => cycle.join("|")));
   const addedCycles = before ? index.graph.cycles.filter((cycle) => !priorCycles.has(cycle.join("|"))) : [];
-  const report = readState<Awaited<ReturnType<typeof verify>>>(workspace.root, "validation.json");
+  const report = readState<Awaited<ReturnType<typeof verify>>>(workspace.root, "validation.json", workspace.scopeKey);
   const currentReport = report?.current && report.fingerprint === index.snapshot.fingerprint &&
     (!report.tests?.fingerprints || testEvidenceCurrent(workspace.root, report.tests.fingerprints));
   const view = { index, git, revision: workspace.status.revision };

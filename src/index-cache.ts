@@ -8,7 +8,7 @@ import { graphAssembly, type CodeGraph } from "./relations.ts";
 import { localStatePath } from "./state.ts";
 import { measured } from "./performance.ts";
 
-const name = "analysis-v1.json";
+const name = (scope?: string) => "analysis-v1" + (scope ? "-" + scope : "") + ".json";
 const max = 96 * 1024 * 1024;
 const format = 1;
 const identity = (root: string) => digest(canonical(root));
@@ -28,9 +28,9 @@ function valid(value: Stored) {
     [graph?.symbols, graph?.relations, graph?.external, graph?.uncertain].every((items) => Array.isArray(items));
 }
 
-export function readIndex(root: string) {
+export function readIndex(root: string, scope?: string) {
   try {
-    const path = localStatePath(root, name, false);
+    const path = localStatePath(root, name(scope), false);
     const bytes = path && statSync(path, { throwIfNoEntry: false })?.size;
     if (!path || bytes === undefined) return { state: "missing" as const };
     if (!bytes || bytes > max) return { state: "rejected" as const };
@@ -49,11 +49,11 @@ export function readIndex(root: string) {
   } catch { return { state: "rejected" as const }; }
 }
 
-export function writeIndex(root: string, manifest: ProjectManifest, graph: CodeGraph, branch: string | null, commit: string | null) {
+export function writeIndex(root: string, manifest: ProjectManifest, graph: CodeGraph, branch: string | null, commit: string | null, scope?: string) {
   if (manifest.probes.length > 150_000) return 0;
   let temporary: string | undefined;
   try {
-    const path = localStatePath(root, name, true)!;
+    const path = localStatePath(root, name(scope), true)!;
     const { symbols, relations, external, uncertain } = graph;
     const data: Stored = { format, compiler: ts.version, project: identity(root), at: new Date().toISOString(), branch, commit,
       manifest, graph: { symbols, relations, external, uncertain } };

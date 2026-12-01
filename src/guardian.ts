@@ -84,7 +84,7 @@ function compareDiagnostics(before: Diagnostic[], after: Diagnostic[]) {
   return { introduced, existing, resolved: [...previous.values()].flat() };
 }
 
-async function runApprovedTests(root: string, files: string[]): Promise<TestRun> {
+async function runApprovedTests(root: string, files: string[], signal?: AbortSignal): Promise<TestRun> {
   const paths = files.map((file) => {
     const path = resolveProjectFile(root, file);
     if (!path) throw new Error("Approved test file disappeared: " + file);
@@ -97,7 +97,7 @@ async function runApprovedTests(root: string, files: string[]): Promise<TestRun>
   delete env.NODE_TEST_CONTEXT;
   return new Promise((resolve) => {
     const child = spawn(process.execPath, ["--test", ...paths], {
-      cwd: root, env, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+      cwd: root, env, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], signal,
     });
     let output = "";
     let outputClipped = false;
@@ -131,8 +131,8 @@ export function testEvidenceCurrent(root: string, fingerprints: Record<string, s
   });
 }
 
-export function baseline(root: string) {
-  const saved = readState<Baseline>(root, "baseline.json");
+export function baseline(root: string, scope?: string) {
+  const saved = readState<Baseline>(root, "baseline.json", scope);
   if (saved && (saved.format !== 1 || !saved.snapshot?.files || !Array.isArray(saved.compiler?.diagnostics))) {
     throw new Error("CodeMind cannot read this baseline format.");
   }
@@ -147,7 +147,7 @@ export function captureBaseline(workspace: Workspace) {
     compiler: checkProject(current.project, Infinity),
     git: gitContext(current),
   };
-  saveState(workspace.root, "baseline.json", saved);
+  saveState(workspace.root, "baseline.json", saved, workspace.scopeKey);
   return { capturedAt: saved.snapshot.capturedAt, files: Object.keys(saved.snapshot.files).length, errors: saved.compiler.errorCount };
 }
 
@@ -179,8 +179,8 @@ export function snapshotDiff(before: Snapshot, after: Snapshot, file: string, fo
   };
 }
 
-export async function verify(workspace: Workspace, approved: string[], runTests: boolean) {
-  const saved = baseline(workspace.root);
+export async function verify(workspace: Workspace, approved: string[], runTests: boolean, signal?: AbortSignal) {
+  const saved = baseline(workspace.root, workspace.scopeKey);
   if (!saved) throw new Error("Save a baseline before comparing changes.");
   if (runTests && !approved.length) throw new Error("Launch with approved --test files to run tests.");
   const current = workspace.refresh();
@@ -199,7 +199,7 @@ export async function verify(workspace: Workspace, approved: string[], runTests:
   }
   const related = relatedTests(current, [...touched], approved);
   const policy = inspectArchitecture(current, saved.snapshot, reviewedPaths(current, saved, [...touched]));
-  const tests = runTests ? await runApprovedTests(workspace.root, approved) : null;
+  const tests = runTests ? await runApprovedTests(workspace.root, approved, signal) : null;
   let currentResult = true;
   try {
     workspace.refresh();
@@ -232,6 +232,6 @@ export async function verify(workspace: Workspace, approved: string[], runTests:
       ...(currentResult ? [] : ["Files changed during verification"]),
     ],
   };
-  saveState(workspace.root, "validation.json", report);
+  saveState(workspace.root, "validation.json", report, workspace.scopeKey);
   return report;
 }

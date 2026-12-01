@@ -1,12 +1,30 @@
 # CodeMind
 
-**Understand. Connect. Verify.**
+**Understand. Connect. Verify.** · [한국어](README.ko.md)
 
-CodeMind 0.4.1은 TypeScript 프로젝트의 코드 관계와 변경 영향을 분석하고, 사용자가 선언한 아키텍처 규칙을 실제 참조에 대조한다. 변경 후보를 컴파일 오류, 호출, 반환값 사용, 타입 참조 등의 근거로 정렬한다. 로컬 MCP로 프로젝트 규칙, Git 변경과 남은 작업을 공유해 다음 에이전트가 이어서 작업할 수 있다.
+CodeMind is a Windows desktop workspace for understanding what a code change touches, checking it against project rules, and handing work to another coding session. It analyzes TypeScript and experimentally supports JavaScript when the project has a compatible compiler configuration.
 
-[0.4.1 검증 결과](docs/0.4.1_VALIDATION.md) · [0.4 실측 기록](docs/PERFORMANCE.md) · [0.3 검증 결과](docs/0.3_VALIDATION.md) · [이전 비교 실험](docs/BENCHMARK.md)
+- Explore compiler-resolved file and symbol relationships in **Code Map**. Use **Impact Analysis** to review prioritized changes before editing.
+- Capture a baseline and compare diagnostics and user-defined architecture rules. Run listed Node tests after explicit approval.
+- Register CodeMind in **Agent Hub** using a project-scoped MCP profile. Keep rules, decisions, tasks, and handoffs with the project.
 
-## 실행
+### Install and open a project
+
+The Windows x64 package targets Windows 10/11. The release build has been exercised on Windows 11. It includes Node.js for analysis and MCP. Git enables branch, diff, and commit context. Static analysis and the bundled demo work without Git.
+
+Run `CodeMind-0.5.0-Setup-x64.exe` from a trusted copy of the prepared distribution. Launch **CodeMind** from Start and choose **Open Project** or **Try Demo**. The installer and portable archive have SHA-256 checksums. GitHub Release publication is pending. [Installation](docs/INSTALLATION.md) · [Quick start](docs/QUICKSTART.md)
+
+![CodeMind 0.5 desktop app showing the analyzed inventory demo in Code Map](docs/images/codemind-0.5.png)
+
+In a trusted project, choose **Agent Hub**, select your agent, review the registration, and run **Verify local MCP**. Open a new session in the agent to check provider-side tool use. Connected agents can send the data they receive to their providers. [MCP connection guide](docs/MCP_SETUP.md)
+
+On the 0.4.1 synthetic 72-file task, the analyzer found all 19 required files. Of the 21 priority candidates, 19 were required. The holdout priority list had four correct candidates out of six. Earlier Codex comparisons did not observe a reduction in missed edits. Large public repositories can need a reduced analysis scope. [Measurements](docs/0.4.1_VALIDATION.md) · [0.5 validation](docs/0.5_VALIDATION.md) · [Known limitations](docs/KNOWN_LIMITATIONS.md)
+
+The repository currently has no separate first-party license. Bundled components carry their own licenses. [Third-party notices](THIRD_PARTY_NOTICES)
+
+[0.4 performance](docs/PERFORMANCE.md) · [0.3 validation](docs/0.3_VALIDATION.md) · [Benchmark history](docs/BENCHMARK.md)
+
+## 소스에서 실행
 
 Node.js 24 이상과 Git이 필요하다. 저장소를 연 PowerShell에서 실행한다.
 
@@ -53,6 +71,7 @@ npm.cmd run typecheck
 npm.cmd test
 npm.cmd run build
 npm.cmd run test:ui
+npm.cmd run test:desktop
 npm.cmd run bench:analysis
 node bench/impact-ranking.mjs
 node bench/guardian-demo.mjs

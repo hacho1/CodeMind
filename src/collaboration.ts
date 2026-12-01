@@ -128,8 +128,8 @@ function freshness(saved: Stamp, index: IndexState, git: GitContext, symbols: st
 }
 
 function guardianEvidence(index: IndexState, git: GitContext, files: string[], notBefore?: string): Evidence | null {
-  const report = readState<Awaited<ReturnType<typeof verify>>>(index.project.root, "validation.json");
-  const reference = baseline(index.project.root);
+  const report = readState<Awaited<ReturnType<typeof verify>>>(index.project.root, "validation.json", index.snapshot.scopeKey);
+  const reference = baseline(index.project.root, index.snapshot.scopeKey);
   if (!report || !reference || report.baselineAt !== reference.snapshot.capturedAt ||
     (notBefore && report.at < notBefore) || report.fingerprint !== index.snapshot.fingerprint || !report.current) return null;
   const testFingerprints = report.tests?.fingerprints;

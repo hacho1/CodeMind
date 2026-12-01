@@ -4,6 +4,7 @@ import { discoverProject, sourceLanguage, type ProjectConfig, type ProjectLayout
 import { ProjectInputs, digest, type Probe } from "./project-inputs.ts";
 import { canonical, ignoredPath, inside, projectRealpath, projectStat } from "./project-paths.ts";
 import { measured } from "./performance.ts";
+import { defaultAnalysisScope } from "./analysis-scope.ts";
 
 export type ProjectManifest = { layoutKey: string; probes: Probe[]; owners: [file: string, scope: string][] };
 export type ProjectScope = { id: string; service: ts.LanguageService; program: ts.Program };
@@ -121,7 +122,7 @@ function projectView(
   };
 }
 
-export function openProject(directory: string, check = () => {}) {
+export function openProject(directory: string, check = () => {}, scope = defaultAnalysisScope) {
   const root = projectRealpath(directory);
   if (!projectStat(root)?.isDirectory()) throw new Error("The project path must be a directory.");
   // TypeScript keeps separate document buckets for incompatible compiler settings.
@@ -135,9 +136,9 @@ export function openProject(directory: string, check = () => {}) {
   }
 
   function refresh(force = false, saved?: ProjectManifest, progress: (stage: "discovery" | "compiler") => void = () => {}) {
-    const io = new ProjectInputs(root, check);
+    const io = new ProjectInputs(root, check, scope);
     progress("discovery");
-    const layout = measured("discoveryAndSettings", () => discoverProject(root, io));
+    const layout = measured("discoveryAndSettings", () => discoverProject(root, io, scope));
     const previous = current && current.layout.key === layout.key ? current : undefined;
     const changes = previous && measured("manifestValidation", () => io.changes(previous.manifest.probes));
     if (!force && previous && changes?.length === 0) {

@@ -14,17 +14,19 @@ import { Workspace } from "./workspace.ts";
 import { measured, measuredAsync, traceQuery } from "./performance.ts";
 import { exposesTool, toolProfiles, type ToolProfile } from "./tool-profiles.ts";
 import { changeKinds } from "./impact-ranking.ts";
+import { analysisScopeSchema } from "./analysis-scope.ts";
 
 const [directory, ...extra] = process.argv.slice(2);
 const profiles = extra.filter((flag) => flag.startsWith("--profile="));
+const scopes = extra.filter((flag) => flag.startsWith("--scope="));
 const profile = (profiles[0]?.slice("--profile=".length) ?? "full") as ToolProfile;
-if (!directory || new Set(extra).size !== extra.length || profiles.length > 1 || !toolProfiles.includes(profile) ||
-  extra.some((flag) => flag !== "--allow-writes" && !profiles.includes(flag))) {
-  throw new Error("Usage: node src/server.ts <project-directory> [--profile=essential|collaboration|full] [--allow-writes]");
+if (!directory || new Set(extra).size !== extra.length || profiles.length > 1 || scopes.length > 1 || !toolProfiles.includes(profile) ||
+  extra.some((flag) => flag !== "--allow-writes" && !profiles.includes(flag) && !scopes.includes(flag))) {
+  throw new Error("Usage: node src/server.ts <project-directory> [--profile=essential|collaboration|full] [--allow-writes] [--scope=<JSON>]");
 }
 const allowWrites = extra.includes("--allow-writes");
-const workspace = new Workspace(directory);
-const serverVersion = "0.4.1";
+const workspace = new Workspace(directory, undefined, { scope: scopes[0] ? analysisScopeSchema.parse(JSON.parse(scopes[0].slice(8))) : undefined });
+const serverVersion = "0.5.0";
 const collaboration = new Collaboration(workspace);
 const session = randomUUID();
 let client: string | undefined;
@@ -170,7 +172,7 @@ serveStdio(() => {
   tool("get_validation_report", "Read the saved Guardian report summary. The dashboard runs approved tests.",
     noArgs, z.object({ available: z.boolean(), at: z.string().optional(), current: z.boolean().optional() }).passthrough(),
     () => {
-      const saved = readState<Awaited<ReturnType<typeof import("./guardian.ts").verify>>>(workspace.root, "validation.json");
+      const saved = readState<Awaited<ReturnType<typeof import("./guardian.ts").verify>>>(workspace.root, "validation.json", workspace.scopeKey);
       if (!saved) return { available: false };
       const current = workspace.refresh().snapshot.fingerprint === saved.fingerprint &&
         (!saved.tests?.fingerprints || testEvidenceCurrent(workspace.root, saved.tests.fingerprints));

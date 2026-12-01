@@ -1,5 +1,15 @@
 # CodeMind MCP 설정
 
+## 0.5 데스크톱에서 연결
+
+1. 프로젝트를 분석한 뒤 **Agent Hub**에서 에이전트를 고릅니다. 설치 감지는 현재 컴퓨터에서 확인할 수 있는 실행 파일을 기준으로 표시합니다.
+2. **Configuration and registration**에서 Essential, Collaboration 또는 Full 프로필을 선택합니다. 작업 기록을 수정할 에이전트에만 쓰기를 허용합니다.
+3. **Preview registration**에서 프로젝트 경로, 설치된 런타임, 현재 분석 범위와 변경 파일을 확인합니다. **Apply reviewed change**로 승인합니다. 기존 파일은 로컬에 백업하며 다른 MCP 항목을 보존합니다. 자격증명이 들어 있는 것으로 감지한 파일은 에이전트 내에서 직접 편집해야 합니다.
+4. **Verify local MCP**는 해당 설치의 Node와 서버를 시작하고 실제 STDIO에서 도구 목록 및 `get_index_status`를 호출합니다. 이 검사는 에이전트 로그인이나 모델을 사용하지 않습니다.
+5. 에이전트에서 신뢰하는 프로젝트를 열고 프로젝트 서버를 승인하거나 재연결합니다. 모델의 실제 MCP 호출 여부는 에이전트 출력과 CodeMind의 해당 호출 기록을 함께 확인합니다.
+
+설치본의 등록은 절대 경로를 사용합니다. 다른 프로젝트를 열거나 CodeMind를 닫아도 등록 대상은 유지됩니다. 앱이나 프로젝트를 이동했거나 분석 범위를 변경했다면 **Preview update**로 해당 항목만 갱신하고 새 세션을 시작하세요. [Codex CLI](https://developers.openai.com/codex/cli) · [Claude Code MCP](https://code.claude.com/docs/en/mcp) · [Antigravity MCP](https://antigravity.google/docs/mcp)
+
 ## 0.4.1 도구 프로필
 
 기존 실행 인자는 Full 조회 전용으로 이어진다. 새 설정은 MCP 서버 명령의 프로젝트 경로 뒤에 플래그를 붙인다. Agent Hub에서 이 대시보드가 등록한 항목을 선택해 변경 내용을 미리본 후 적용할 수 있다. 수동 등록은 해당 프로젝트 설정의 `args`를 편집한다. 새 프로필을 사용하려면 MCP를 다시 연결하거나 새 에이전트 세션을 시작한다.

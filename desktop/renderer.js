@@ -1,0 +1,287 @@
+import { translate } from "/strings.js";
+
+const api = window.codeMind;
+const screen = document.querySelector("#screen");
+const message = document.querySelector("#message");
+let state;
+let route = "welcome";
+let setup;
+let renameId;
+let busy = false;
+let workspaceKey;
+let currentNotice = "";
+
+const t = (message) => translate(state?.preferences?.language ?? "en", message);
+const node = (tag, text, className) => {
+  const element = document.createElement(tag);
+  if (text !== undefined) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+};
+function group(tag, className, ...children) {
+  const element = node(tag, undefined, className);
+  element.append(...children.filter(Boolean));
+  return element;
+}
+function button(label, callback, className) {
+  const element = node("button", t(label), className);
+  element.type = "button";
+  element.disabled = busy;
+  element.addEventListener("click", callback);
+  return element;
+}
+
+function notify(text, error = false) {
+  currentNotice = text;
+  message.textContent = text;
+  message.classList.toggle("error", error);
+  message.hidden = !text;
+}
+
+async function perform(method, input, done) {
+  if (busy) return;
+  busy = true;
+  notify(["choose", "locate"].includes(method) ? t("Opening the folder picker…") : "");
+  render();
+  try {
+    const response = await api.request(method, input);
+    if (response?.projects) state = response;
+    if (done) done(response);
+    if (currentNotice === t("Opening the folder picker…")) notify("");
+  } catch (error) {
+    notify(t(error.message), true);
+  } finally {
+    busy = false;
+    render();
+  }
+}
+
+function navigate(next) {
+  route = next;
+  workspaceKey = undefined;
+  notify("");
+  render();
+  document.querySelector("#screen h1, #screen .workspace-bar")?.focus();
+}
+
+function choose(method = "choose", id) {
+  void perform(method, id ? { id } : {}, (result) => {
+    if (!result) return;
+    setup = result;
+    route = "setup";
+  });
+}
+
+function activate(method, input = {}) {
+  void perform(method, input, () => { route = "workspace"; });
+}
+
+function projectRow(project) {
+  const info = group("div", "project-info",
+    node("strong", project.demo ? t("Inventory demo") : project.name),
+    node("span", project.demo ? t("Seeded scenario") : project.root, "path"));
+  const actions = group("div", "actions");
+  if (renameId === project.id) {
+    const name = node("input");
+    name.maxLength = 90;
+    name.value = project.name;
+    name.setAttribute("aria-label", t("Project name"));
+    const save = () => void perform("rename", { id: project.id, name: name.value }, () => { renameId = undefined; });
+    name.addEventListener("keydown", (event) => { if (event.key === "Enter") save(); });
+    actions.append(name, button("Save", save), button("Cancel", () => { renameId = undefined; render(); }));
+    queueMicrotask(() => name.focus());
+  } else {
+    actions.append(button("Open", () => activate("open", { id: project.id })),
+      button("Locate", () => choose("locate", project.id), "quiet"),
+      button("Rename", () => { renameId = project.id; render(); }, "quiet"),
+      button(project.favorite ? "Unfavorite" : "Favorite", () => void perform("favorite", { id: project.id }), "quiet"),
+      button("Remove", () => {
+        if (confirm(t("Remove this registration? Project files and CodeMind records stay in the project."))) {
+          void perform("remove", { id: project.id });
+        }
+      }, "quiet"));
+  }
+  return group("div", "project-row", node("span", project.demo ? "◇" : "▣", "project-glyph"), info, actions);
+}
+
+function welcome() {
+  const projects = state.projects;
+  return group("div", "landing", group("section", "intro",
+    node("h1", t("Your code, connected.")),
+    node("p", t("Understand your codebase. Connect your agents. Verify every change.")),
+    group("div", "actions", button("Open Project", () => choose(), "primary"), button("Try Demo", () => activate("demo")))),
+    node("h2", t("Recent projects")),
+    group("div", "project-list", ...(projects.length ? projects.map(projectRow) : [node("p", t("Projects you open will appear here."), "empty")])),
+    node("p", t("Analysis runs on this device. Connected agents can receive data you expose through MCP."), "foot"));
+}
+
+function select(choices, current) {
+  const field = node("select");
+  for (const [value, label] of choices) {
+    const option = node("option", label);
+    option.value = value;
+    field.append(option);
+  }
+  field.value = current;
+  return field;
+}
+
+function label(name, input, note) {
+  input.setAttribute("aria-label", t(name));
+  return group("label", "", node("span", t(name)), input, note && node("small", t(note)));
+}
+
+function inputLines(value) {
+  return value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+}
+
+function preflight() {
+  const config = select([["", t("All detected configurations")], ...setup.configs.map((item) => [item, item])], setup.settings.config ?? "");
+  const exclude = node("textarea");
+  const tests = node("textarea");
+  exclude.rows = 2;
+  tests.rows = 2;
+  exclude.value = setup.settings.exclude.join("\n");
+  tests.value = setup.settings.tests.join("\n");
+  const supported = setup.configs.length > 0 || setup.limited;
+  const analyze = button("Analyze project", () => {
+    setup.settings = { config: config.value || null, exclude: inputLines(exclude.value), tests: inputLines(tests.value) };
+    activate("activate", { key: setup.key, settings: setup.settings });
+  }, "primary");
+  analyze.disabled ||= !supported;
+  const facts = group("dl", "facts",
+    node("dt", t("Files seen during setup")), node("dd", "TypeScript " + setup.typescript + " · JavaScript " + setup.javascript),
+    node("dt", t("Git repository")), node("dd", t(setup.git ? "Folder contains a Git repository marker." : "No Git repository marker.")),
+    node("dt", t("Project compiler")), node("dd", setup.projectCompiler ?? t("Not detected")),
+    node("dt", t("Bundled analyzer")), node("dd", "TypeScript " + state.engineVersion),
+    setup.workspace && node("dt", "Workspace"), setup.workspace && node("dd", setup.workspace));
+  return group("div", "landing narrow", node("h1", t("Project setup")), node("p", setup.root, "path"),
+    group("section", "panel", facts,
+      setup.missingDependencies && node("p", t("Dependencies are not installed. External types may be unresolved."), "warning"),
+      setup.limited && node("p", t("Preflight scan was bounded. The analysis scope is resolved when indexing starts.")),
+      !supported && node("p", t("No supported configuration was found. Select a folder with tsconfig.json, jsconfig.json, or a configured workspace."), "error")),
+    group("section", "panel form", label("Select an analysis scope", config), label("Exclude directories", exclude, "Use one project-relative directory per line."),
+      label("Test files for Guardian", tests, "List Node test files you want to make available for manual approval.")),
+    group("div", "actions", analyze, button("Cancel", () => navigate(state.current ? "workspace" : "welcome"))));
+}
+
+const stageMessage = {
+  discovery: "Finding configurations", compiler: "Starting TypeScript", relations: "Extracting code relationships", save: "Saving the index",
+};
+function projectStatus(current) {
+  const { status, project } = current;
+  const name = status.state === "indexing" ? stageMessage[status.stage] ?? "Preparing analysis" :
+    ({ ready: "Index ready", stale: "Previous index", paused: "Analysis paused", error: "Analysis stopped" })[status.state];
+  const scope = project.settings.config || project.settings.exclude.length ? t("Partial scope") : t("Full configured scope");
+  return { name: t(name), scope, metrics: status.metrics
+    ? [t("Files") + " " + status.metrics.indexedFiles, t("Symbols") + " " + status.metrics.symbols,
+      t("Relations") + " " + status.metrics.relations,
+      status.metrics.excludedFiles && t("Unindexed in scope") + " " + status.metrics.excludedFiles,
+      t("RSS") + " " + status.metrics.rssMiB + " MiB"].filter(Boolean).join(" · ") : "" };
+}
+function setWorkspaceStatus(current) {
+  const status = projectStatus(current);
+  screen.querySelector("#desktop-stage").textContent = status.name;
+  screen.querySelector("#desktop-stage").dataset.state = current.status.state;
+  screen.querySelector("#desktop-metrics").textContent = status.metrics;
+  const close = screen.querySelector("#close-project");
+  close.textContent = t(current.status.state === "indexing" ? "Cancel analysis" : "Close project");
+}
+
+function demoGuide() {
+  return group("details", "demo-guide", node("summary", t("Demo guide")),
+    group("ol", "",
+      node("li", t("In Code Map, find totalInventoryValue and follow calls between the UI, service, and data modules.")),
+      node("li", t("Open Impact Analysis to see priority candidates before changing that function.")),
+      node("li", t("In Change Guardian, capture a baseline. Then apply the demo fix and inspect the resolved architecture violation.")),
+      node("li", t("Open Handoff Center to inspect the prepared task packet. Its source is the demo fixture."))),
+    group("div", "actions",
+      button("Apply demo fix", () => {
+        if (confirm(t("Apply the example change to the CodeMind demo copy?"))) {
+          void perform("fixDemo", {}, () => notify(t("Demo fix saved. Check Architecture Guardian after indexing.")));
+        }
+      }),
+      button("Reset demo", () => {
+        if (confirm(t("Reset the CodeMind demo? The previous demo copy is kept as a backup."))) activate("resetDemo");
+      })));
+}
+
+function renderWorkspace() {
+  const current = state.current;
+  if (!current) { route = "welcome"; return render(); }
+  const key = [current.project.id, current.url, current.status.state === "error", state.preferences.language, state.preferences.theme].join(":");
+  if (key === workspaceKey && screen.querySelector("#desktop-stage")) {
+    setWorkspaceStatus(current);
+    return;
+  }
+  workspaceKey = key;
+  const { status, project, url } = current;
+  const close = button("Close project", () => void perform("close", {}, () => { route = "welcome"; }), "quiet");
+  close.id = "close-project";
+  const bar = group("div", "workspace-bar", node("span", "", "signal"),
+    node("span", projectStatus(current).scope), node("span", ""),
+    group("div", "actions", button("Analysis scope", () => {
+      void perform("inspect", { id: project.id }, (result) => { setup = result; route = "setup"; });
+    }, "quiet"), close));
+  bar.tabIndex = -1;
+  bar.children[0].id = "desktop-stage";
+  bar.children[0].setAttribute("role", "status");
+  bar.children[2].id = "desktop-metrics";
+  if (url && status.state !== "error") {
+    const canvas = node("iframe", undefined, "embedded");
+    const params = new URLSearchParams({ lang: state.preferences.language, theme: state.preferences.theme, embed: "1" });
+    canvas.src = url + "/?" + params;
+    canvas.title = "CodeMind workspace";
+    canvas.setAttribute("sandbox", "allow-scripts allow-same-origin allow-popups");
+    screen.replaceChildren(bar, ...(project.demo ? [demoGuide()] : []), canvas);
+  } else {
+    screen.replaceChildren(bar, group("div", "landing narrow", node("h1", project.demo ? t("Inventory demo") : project.name),
+      status.error && node("p", status.error, "error"),
+      status.state === "error" && button("Retry", () => activate("retry"), "primary")));
+  }
+  setWorkspaceStatus(current);
+}
+
+function preferences() {
+  const language = select([["en", t("English")], ["ko", t("Korean")]], state.preferences.language);
+  const theme = select([["dark", t("Dark")], ["light", t("Light")]], state.preferences.theme);
+  const apply = () => void perform("preferences", { language: language.value, theme: theme.value });
+  language.addEventListener("change", apply);
+  theme.addEventListener("change", apply);
+  return group("div", "landing narrow", node("h1", t("Settings")),
+    group("section", "panel form", label("Language", language), label("Theme", theme)),
+    node("p", t("Changing projects keeps existing agent registrations bound to their own project.")),
+    node("p", t("Use the workspace settings to review the scope, dependency availability, and test files before analysis.")),
+    group("div", "actions", button(state.current ? "Back to workspace" : "Back to home", () => navigate(state.current ? "workspace" : "welcome")),
+      button("Open local log folder", () => void perform("logs"), "quiet")));
+}
+
+window.addEventListener("message", (event) => {
+  if (event.data === "codemind:preferences" && state?.current?.url === event.origin &&
+    event.source === screen.querySelector("iframe")?.contentWindow) navigate("settings");
+});
+
+function render() {
+  if (!state) return;
+  document.documentElement.lang = state.preferences.language;
+  document.documentElement.dataset.theme = state.preferences.theme;
+  document.body.dataset.route = route;
+  document.querySelector("#version").textContent = "v" + state.version;
+  document.querySelector("#bar-project").textContent = state.current?.project.name ?? "";
+  document.querySelector("#documentation").textContent = t("Documentation");
+  document.querySelector("#settings").textContent = t("Settings");
+  document.querySelector("#home").setAttribute("aria-label", t("Home"));
+  if (route === "workspace") { renderWorkspace(); return; }
+  workspaceKey = undefined;
+  screen.replaceChildren(route === "setup" ? preflight() : route === "settings" ? preferences() : welcome());
+}
+
+document.querySelector("#home").addEventListener("click", () => navigate("welcome"));
+document.querySelector("#documentation").addEventListener("click", () => void perform("docs"));
+document.querySelector("#settings").addEventListener("click", () => navigate("settings"));
+api.subscribe((event) => {
+  state = event;
+  if (route === "workspace") render();
+});
+state = await api.request("state");
+render();

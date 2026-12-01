@@ -1,5 +1,6 @@
 import { collaborationViews } from "/collaboration.js";
 import { analysisViews } from "/analysis.js";
+import { language, t } from "/i18n.js";
 
 const outlet = document.querySelector("#view");
 const notice = document.querySelector("#notice");
@@ -8,6 +9,7 @@ const state = {
   impactQuery: "", impactId: "", impact: null, impactRevision: 0, impactKind: "", impactView: "priority", impactMs: 0,
   diff: null, sourceLine: undefined, message: "",
   mapOffset: 0, mapDepth: 1, mapKind: "", mapScope: "project", progress: null,
+  graphZoom: 1, graphHistory: [],
 };
 let renderId = 0;
 let observer;
@@ -47,28 +49,28 @@ function disclosure(title, ...items) {
 }
 
 const fileName = (path) => path.slice(0, path.lastIndexOf("/")) || ".";
-const clock = new Intl.DateTimeFormat("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const clock = new Intl.DateTimeFormat(language, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const time = (value) => value ? clock.format(new Date(value)) : "—";
 const titles = {
-  overview: ["Overview", "프로젝트 분석 상태, 의존성, 최근 변경을 확인합니다."],
-  map: ["Code Map", "컴파일러가 확인한 관계를 따라가며 관련 소스를 살펴봅니다."],
-  impact: ["Impact Analysis", "변경할 심볼을 선택하고 직접 참조와 간접 영향 경로를 확인합니다."],
-  live: ["Live Changes", "외부 편집 이후 감지한 파일, 심볼, 관계의 변경 기록입니다."],
-  verify: ["Change Guardian", "기준점과 비교해 새 오류와 검토가 필요한 코드를 확인합니다."],
-  architecture: ["Architecture Guardian", "프로젝트의 규칙과 실제 의존 관계를 대조합니다."],
-  risks: ["Change Inspector", "공개 API, 코드 관계와 검증 근거의 변화를 확인합니다."],
-  performance: ["Performance", "실측 분석 시간과 캐시·컴파일러 구성의 상태를 확인합니다."],
-  agents: ["Agent Hub", "설치와 등록 상태, 실제 MCP 호출을 확인합니다."],
-  memory: ["Project Memory", "개발 규칙과 결정, 작업 근거를 찾아봅니다."],
-  tasks: ["Task Center", "담당 작업, 관측된 변경과 검증 상태를 확인합니다."],
-  handoff: ["Handoff Center", "완료된 단계와 다음 에이전트가 이어갈 내용을 확인합니다."],
-  context: ["Context Inspector", "선별한 파일과 전달 근거, 데이터 크기를 확인합니다."],
+  overview: ["Overview", t("프로젝트 분석 상태, 의존성, 최근 변경을 확인합니다.")],
+  map: ["Code Map", t("컴파일러가 확인한 관계를 따라가며 관련 소스를 살펴봅니다.")],
+  impact: ["Impact Analysis", t("변경할 심볼을 선택하고 직접 참조와 간접 영향 경로를 확인합니다.")],
+  live: ["Live Changes", t("외부 편집 이후 감지한 파일, 심볼, 관계의 변경 기록입니다.")],
+  verify: ["Change Guardian", t("기준점과 비교해 새 오류와 검토가 필요한 코드를 확인합니다.")],
+  architecture: ["Architecture Guardian", t("프로젝트의 규칙과 실제 의존 관계를 대조합니다.")],
+  risks: ["Change Inspector", t("공개 API, 코드 관계와 검증 근거의 변화를 확인합니다.")],
+  performance: ["Performance", t("실측 분석 시간과 캐시·컴파일러 구성의 상태를 확인합니다.")],
+  agents: ["Agent Hub", t("설치와 등록 상태, 실제 MCP 호출을 확인합니다.")],
+  memory: ["Project Memory", t("개발 규칙과 결정, 작업 근거를 찾아봅니다.")],
+  tasks: ["Task Center", t("담당 작업, 관측된 변경과 검증 상태를 확인합니다.")],
+  handoff: ["Handoff Center", t("완료된 단계와 다음 에이전트가 이어갈 내용을 확인합니다.")],
+  context: ["Context Inspector", t("선별한 파일과 전달 근거, 데이터 크기를 확인합니다.")],
 };
 
 async function request(name, args = {}) {
   const response = await fetch("/api", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, ...args }) });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error ?? "분석 요청을 처리하지 못했습니다.");
+  if (!response.ok) throw new Error(result.error ?? t("분석 요청을 처리하지 못했습니다."));
   return result;
 }
 
@@ -77,18 +79,18 @@ function paintStatus(status) {
   const indicator = document.querySelector("#index-status");
   const control = document.querySelector("#analysis-control");
   indicator.dataset.state = status.state;
-  const phase = { discovery: "범위 확인", compiler: "컴파일러 분석", relations: "관계 분석", save: "인덱스 저장" }[status.stage];
+  const phase = { discovery: t("범위 확인"), compiler: t("컴파일러 분석"), relations: t("관계 분석"), save: t("인덱스 저장") }[status.stage];
   const freshness = status.freshness?.state;
-  const freshnessLabel = { Fresh: "인덱스 최신", Updating: phase ?? "입력 확인 중", Stale: "이전 인덱스", Unavailable: "인덱스 없음" };
-  indicator.textContent = status.state === "paused" ? "일시 중지" : freshnessLabel[freshness] ??
-    { ready: "인덱스 최신", stale: "갱신 대기", indexing: phase ?? "분석 중", error: "인덱스 오류" }[status.state];
-  indicator.title = status.freshness?.verifiedAt ? "마지막 입력 확인 " + time(status.freshness.verifiedAt) : "";
-  control.textContent = status.state === "paused" ? "분석 재개" : "분석 일시 중지";
+  const freshnessLabel = { Fresh: t("인덱스 최신"), Updating: phase ?? t("입력 확인 중"), Stale: t("이전 인덱스"), Unavailable: t("인덱스 없음") };
+  indicator.textContent = status.state === "paused" ? t("일시 중지") : freshnessLabel[freshness] ??
+    { ready: t("인덱스 최신"), stale: t("갱신 대기"), indexing: phase ?? t("분석 중"), error: t("인덱스 오류") }[status.state];
+  indicator.title = status.freshness?.verifiedAt ? t("마지막 입력 확인 ") + time(status.freshness.verifiedAt) : "";
+  control.textContent = status.state === "paused" ? t("분석 재개") : t("분석 일시 중지");
   control.hidden = status.state === "error";
   notice.hidden = !state.message && !["error", "stale"].includes(status.state);
   notice.dataset.state = status.state;
-  notice.textContent = state.message || (status.state === "error" ? status.error + " 프로젝트 설정을 확인한 뒤 다시 시도하세요." :
-    "소스 변경을 확인하고 있습니다. 표시된 결과는 이전 인덱스에 해당합니다.");
+  notice.textContent = state.message || (status.state === "error" ? status.error + t(" 프로젝트 설정을 확인한 뒤 다시 시도하세요.") :
+    t("소스 변경을 확인하고 있습니다. 표시된 결과는 이전 인덱스에 해당합니다."));
 }
 
 async function refresh(force = false) {
@@ -103,7 +105,7 @@ async function refresh(force = false) {
     state.data = next;
     document.querySelector("#project-name").textContent = next.name;
     document.querySelector("#branch").textContent = next.status.branch || "";
-    document.querySelector("#watch-state").textContent = next.status.watching ? "로컬 파일 감시 중" : "주기적 상태 확인";
+    document.querySelector("#watch-state").textContent = next.status.watching ? t("로컬 파일 감시 중") : t("주기적 상태 확인");
     paintStatus(next.status);
     const activityChanged = JSON.stringify(prior?.activity) !== JSON.stringify(next.activity);
     const writing = document.activeElement?.matches("input, textarea, select");
@@ -163,6 +165,11 @@ function openLocation(file, line) {
 }
 
 for (const item of document.querySelectorAll("[data-view]")) item.addEventListener("click", () => nav(item.dataset.view));
+if (document.documentElement.dataset.embedded === "true") {
+  const preferences = document.querySelector("#desktop-preferences");
+  preferences.hidden = false;
+  preferences.addEventListener("click", () => parent.postMessage("codemind:preferences", "*"));
+}
 
 function sourceLines(lines, first, start, end, accent) {
   return group("pre", "code", ...lines.map((line, index) => {
@@ -177,41 +184,43 @@ function traces(items, choose = false) {
     const evidence = chain.map((edge) => edge.file + ":" + edge.line + " · " + edge.kind).join(" → ");
     return group("div", "trace-card",
       choose ? button(heading, () => pick(id)) : element("strong", "item-title", heading),
-      element("span", "path", (chain.length === 1 ? "직접 " : "간접 ") + evidence));
-  }), "이 범위에 확인된 관계가 없습니다.");
+      element("span", "path", (chain.length === 1 ? t("직접 ") : t("간접 ")) + evidence));
+  }), t("이 범위에 확인된 관계가 없습니다."));
 }
 
 function inspector(details) {
   const item = details.node;
   const preview = item.preview;
   const move = (line) => { state.sourceLine = line; void render(); };
-  const previous = button("이전", () => move(Math.max(1, preview.startLine - 24)));
-  const next = button("다음", () => move(preview.startLine + 24));
+  const previous = button(t("이전"), () => move(Math.max(1, preview.startLine - 24)));
+  const next = button(t("다음"), () => move(preview.startLine + 24));
   previous.disabled = preview.startLine === 1;
   next.disabled = preview.startLine + 24 > preview.lineCount;
-  const impact = item.kind !== "File" && button("영향 분석", () => {
+  const impact = item.kind !== "File" && button(t("영향 분석"), () => {
     state.impactId = item.id;
     state.impactQuery = item.name;
     state.impact = null;
     nav("impact");
   });
-  const editor = element("a", "editor-link", "VS Code에서 열기");
+  const editor = element("a", "editor-link", t("VS Code에서 열기"));
   const path = (state.data.root.replaceAll("\\", "/") + "/" + item.file).split("/").map((part) => encodeURIComponent(part)).join("/");
   editor.href = "vscode://file/" + path + ":" + (state.highlightLine ?? item.line) + ":" + item.column;
   return group("aside", "panel inspector",
     group("header", "stack", group("div", "split", element("h2", "", item.name), element("span", "chip", item.kind)),
       element("span", "path", item.file + ":" + item.line + ":" + item.column), group("div", "row", impact, editor)),
-    group("div", "stack pad", group("div", "split", element("h3", "", "소스 미리보기"), group("div", "row", previous, next)),
+    group("div", "stack pad", group("div", "split", element("h3", "", t("소스 미리보기")), group("div", "row", previous, next)),
       sourceLines(preview.lines, preview.startLine, state.highlightLine ?? item.line, state.highlightLine ?? item.line, "active"),
-      disclosure("의존 관계 " + details.outgoing.total, traces(details.outgoing.items, true)),
-      disclosure("참조하는 코드 " + details.incoming.total, traces(details.incoming.items, true))));
+      disclosure(t("의존 관계 ") + details.outgoing.total, traces(details.outgoing.items, true)),
+      disclosure(t("참조하는 코드 ") + details.incoming.total, traces(details.incoming.items, true))));
 }
 
 function graph(map) {
   const drawing = element("canvas", "");
   drawing.setAttribute("aria-hidden", "true");
   const container = group("div", "graph", drawing);
-  if (!map.nodes.length) { container.append(element("p", "empty", "조건에 맞는 파일이나 심볼이 없습니다.")); return container; }
+  container.style.setProperty("--zoom", String(state.graphZoom));
+  const viewport = group("div", "graph-viewport", container);
+  if (!map.nodes.length) { container.append(element("p", "empty", t("조건에 맞는 파일이나 심볼이 없습니다."))); return viewport; }
   const others = map.nodes.filter(({ id }) => id !== map.selected);
   const positions = new Map([[map.selected, [0.5, 0.5]]]);
   for (const [index, node] of others.entries()) {
@@ -221,7 +230,15 @@ function graph(map) {
   }
   for (const item of map.nodes) {
     const location = positions.get(item.id);
-    const node = button("", () => { state.node = item.id; state.sourceLine = undefined; state.highlightLine = undefined; void render(); }, "graph-node");
+    const node = button("", () => {
+      if (item.id === map.selected) return;
+      state.graphHistory.push(map.selected);
+      if (state.graphHistory.length > 30) state.graphHistory.shift();
+      state.node = item.id;
+      state.sourceLine = undefined;
+      state.highlightLine = undefined;
+      void render();
+    }, "graph-node");
     node.append(element("span", "", item.name), element("small", "", item.kind === "File" ? fileName(item.file) : item.file));
     node.setAttribute("aria-pressed", String(item.id === map.selected));
     node.setAttribute("aria-label", item.name + ", " + item.file);
@@ -246,7 +263,7 @@ function graph(map) {
       const active = [edge.from, edge.to].includes(map.selected);
       const mid = (ax + bx) * width / 2;
       ctx.beginPath();
-      ctx.strokeStyle = active ? "#aa8cf5" : "#555471";
+      ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue(active ? "--graph-active" : "--graph-edge").trim();
       ctx.globalAlpha = active ? .8 : .48;
       ctx.lineWidth = active ? 1.65 : 1;
       ctx.setLineDash(edge.kind === "dynamic-import" ? [4, 5] : []);
@@ -257,7 +274,7 @@ function graph(map) {
   }
   observer = new ResizeObserver(draw);
   observer.observe(container);
-  return container;
+  return viewport;
 }
 
 function searchForm(value, placeholder, submit) {
@@ -266,7 +283,7 @@ function searchForm(value, placeholder, submit) {
   input.placeholder = placeholder;
   input.setAttribute("aria-label", placeholder);
   input.value = value;
-  const submitButton = element("button", "", "찾기");
+  const submitButton = element("button", "", t("찾기"));
   submitButton.type = "submit";
   const form = group("form", "row", input, submitButton);
   form.addEventListener("submit", (event) => { event.preventDefault(); submit(input.value.trim()); });
@@ -279,8 +296,8 @@ async function codeMap() {
     scope: state.mapScope, depth: state.mapDepth, kind: state.mapKind, offset: state.mapOffset, impactFiles: impactFiles || undefined });
   const detailed = map.selected && await request("details", { id: map.selected, startLine: state.sourceLine });
   const folders = element("select", "");
-  folders.setAttribute("aria-label", "폴더 필터");
-  for (const entry of [{ folder: "", text: "모든 폴더" }, ...state.data.overview.folders.slice(0, 500).map(({ folder }) => ({ folder, text: folder }))]) {
+  folders.setAttribute("aria-label", t("폴더 필터"));
+  for (const entry of [{ folder: "", text: t("모든 폴더") }, ...state.data.overview.folders.slice(0, 500).map(({ folder }) => ({ folder, text: folder }))]) {
     const option = element("option", "", entry.text);
     option.value = entry.folder;
     folders.append(option);
@@ -288,12 +305,12 @@ async function codeMap() {
   folders.value = state.folder;
   const resetSelection = () => { state.node = undefined; state.sourceLine = undefined; state.highlightLine = undefined; state.mapOffset = 0; void render(); };
   folders.addEventListener("change", () => { state.folder = folders.value; resetSelection(); });
-  const modes = group("div", "toggle", ...[["files", "파일"], ["symbols", "심볼"]].map(([mode, text]) => {
+  const modes = group("div", "toggle", ...[["files", t("파일")], ["symbols", t("심볼")]].map(([mode, text]) => {
     const toggle = button(text, () => { state.mode = mode; resetSelection(); });
     toggle.setAttribute("aria-pressed", String(state.mode === mode));
     return toggle;
   }));
-  const search = searchForm(state.query, "파일 또는 심볼 검색", (query) => {
+  const search = searchForm(state.query, t("파일 또는 심볼 검색"), (query) => {
     state.query = query; resetSelection();
   });
   function filter(key, title, values) {
@@ -311,49 +328,71 @@ async function codeMap() {
     });
     return control;
   }
-  const depth = filter("mapDepth", "그래프 깊이", [1, 2, 3, 4].map((n) => [n, n + "단계"]));
-  const kinds = filter("mapKind", "관계 유형", [["", "전체 관계"], ["import", "Import"], ["re-export", "Re-export"],
-    ["calls", "호출"], ["type-reference", "타입 참조"], ["extends", "상속"], ["implements", "구현"]]);
-  const scope = filter("mapScope", "그래프 범위", [["project", "프로젝트"], ["changes", "최근 변경"], ["task", "선택한 작업"], ["impact", "최근 영향 분석"]]);
+  const depth = filter("mapDepth", t("그래프 깊이"), [1, 2, 3, 4].map((n) => [n, n + (language === "en" && n === 1 ? " hop" : t("단계"))]));
+  const kinds = filter("mapKind", t("관계 유형"), [["", t("전체 관계")], ["import", "Import"], ["re-export", "Re-export"],
+    ["calls", t("호출")], ["type-reference", t("타입 참조")], ["extends", t("상속")], ["implements", t("구현")]]);
+  const scope = filter("mapScope", t("그래프 범위"), [["project", t("프로젝트")], ["changes", t("최근 변경")], ["task", t("선택한 작업")], ["impact", t("최근 영향 분석")]]);
   const page = (offset) => { state.mapOffset = offset; state.node = undefined; state.highlightLine = undefined; void render(); };
-  const previous = button("이전 노드", () => page(Math.max(0, map.offset - 13)));
-  const next = button("다음 노드", () => page(map.nextOffset));
+  const previous = button(t("이전 노드"), () => page(Math.max(0, map.offset - 13)));
+  const next = button(t("다음 노드"), () => page(map.nextOffset));
   previous.disabled = map.offset === 0;
   next.disabled = map.nextOffset === null;
+  const zoom = (value) => { state.graphZoom = value; void render(); };
+  const back = button(t("이전 선택"), () => { state.node = state.graphHistory.pop(); state.sourceLine = undefined; state.highlightLine = undefined; void render(); });
+  back.disabled = !state.graphHistory.length;
+  const zoomOut = button("−", () => zoom(Math.max(1, state.graphZoom - 0.25)));
+  const zoomIn = button("+", () => zoom(Math.min(1.75, state.graphZoom + 0.25)));
+  zoomOut.setAttribute("aria-label", t("그래프 축소"));
+  zoomIn.setAttribute("aria-label", t("그래프 확대"));
+  zoomOut.disabled = state.graphZoom === 1;
+  zoomIn.disabled = state.graphZoom === 1.75;
   return group("div", "map-layout",
     group("section", "panel", group("div", "map-tools", modes, folders, search, scope, depth, kinds,
-      button("Architecture", () => nav("architecture")), state.taskOverlay && button("작업 강조 해제", () => { state.taskOverlay = undefined; resetSelection(); })), graph(map),
-      group("footer", "graph-foot", element("span", "legend", "선택 항목과의 관계"),
-        element("span", "", map.total + "개 중 " + map.nodes.length + "개 표시 · 간선 " + map.edges.length)),
-      group("div", "row graph-pager", previous, next)),
-    detailed ? inspector(detailed) : card("코드 미리보기", element("p", "muted", "그래프에서 파일이나 심볼을 선택하세요.")));
+      button("Architecture", () => nav("architecture")), state.taskOverlay && button(t("작업 강조 해제"), () => { state.taskOverlay = undefined; resetSelection(); })), graph(map),
+      group("footer", "graph-foot", element("span", "legend", t("선택 항목과의 관계")),
+        element("span", "", map.total + t("개 중 ") + map.nodes.length + t("개 표시 · 간선 ") + map.edges.length)),
+      group("div", "row graph-pager", back, zoomOut, button(t("화면 맞춤"), () => zoom(1)), zoomIn, previous, next)),
+    detailed ? inspector(detailed) : card(t("코드 미리보기"), element("p", "muted", t("그래프에서 파일이나 심볼을 선택하세요."))));
+}
+
+function compilerPanel() {
+  const compiler = state.data.compiler;
+  return card(t("컴파일러 및 검사 범위"),
+    group("div", "row", element("span", "chip", "CodeMind TypeScript " + compiler.analyzer),
+      element("span", "chip", t("프로젝트 TypeScript ") + (compiler.projectCompiler ?? t("설치 확인 안 됨"))),
+      compiler.partial && element("span", "chip warning", t("부분 분석"))),
+    element("p", "small muted", t("현재 진단은 CodeMind 분석기의 결과입니다. 프로젝트 자체 빌드와 진단은 여기서 실행하지 않았습니다.")),
+    compiler.versionDiffers && element("p", "small warning", t("TypeScript 버전이 다릅니다. 진단 수와 설정 해석이 다를 수 있습니다.")),
+    compiler.implicitRootDirs.length > 0 && element("p", "small muted", t("명시적 rootDir가 없는 설정 ") + compiler.implicitRootDirs.length),
+    disclosure(t("실제 설정과 프로젝트 참조"), element("p", "small muted", t("프로젝트 참조 ") + compiler.references),
+      list(compiler.configurations.map((name) => element("code", "path", name)), t("분석된 설정이 없습니다."))));
 }
 
 async function overview() {
   const { overview: summary, activity, live, report } = state.data;
   const metric = (label, number) => group("div", "panel metric", element("span", "", label), element("strong", "", number));
   const active = activity.sessions.filter((session) => session.state === "running").length;
-  return group("div", "stack", group("div", "grid-metrics", metric("분석된 코드 파일", summary.fileCount),
-    metric("심볼", summary.symbolCount), metric("확인된 관계", summary.relationCount), metric("MCP 프로세스 실행 중", active)),
+  return group("div", "stack", group("div", "grid-metrics", metric(t("분석된 코드 파일"), summary.fileCount),
+    metric(t("심볼"), summary.symbolCount), metric(t("확인된 관계"), summary.relationCount), metric(t("MCP 프로세스 실행 중"), active)),
     group("div", "columns",
-      card("최근 변경", list(live.slice(0, 5).map((batch) => element("span", "", time(batch.at) + " · 파일 " + batch.changes.files.total + "개")), "이 세션에서 감지한 변경이 없습니다."),
-        group("div", "row", button("변경 기록 보기", () => nav("live")))),
-      card("검증 상태", element("p", report?.current && report.errors ? "error" : "muted",
-        report ? (report.current ? "확인된 진단 " + report.errors + "개 · 새 진단 " + report.newErrors + "개" : "이전 코드에 대한 보고서가 있습니다.") : "아직 검증 보고서가 없습니다."),
-        button("Change Guardian 열기", () => nav("verify")))),
-    group("div", "columns", card("모듈 순환 " + summary.cycles.total,
-      list(summary.cycles.items.map((cycle) => element("code", "path", cycle.join(" · "))), "분석 범위에서 정적 import 순환이 감지되지 않았습니다.")),
-    card("가져온 패키지", list(summary.packages.map(({ name, total }) => group("div", "split", element("code", "path", name), element("span", "muted", total + "개 파일"))), "외부 패키지 참조를 찾지 못했습니다."))),
-    group("div", "columns", card("참조 미발견 후보 " + summary.unusedCandidates.total,
-      list(summary.unusedCandidates.items.map((item) => element("span", "path", item.qualifiedName + " · " + item.file + ":" + item.line)), "표시할 후보가 없습니다.")),
-    card("불확실한 관계 " + summary.uncertain.total, list(summary.uncertain.items.map((item) => element("span", "path", item.file + ":" + item.line + " · " + item.evidence)), "표시할 관계가 없습니다."))),
-    state.progress?.state === "ready" && await analysis.packages());
+      card(t("최근 변경"), list(live.slice(0, 5).map((batch) => element("span", "", time(batch.at) + t(" · 파일 ") + batch.changes.files.total + t("개"))), t("이 세션에서 감지한 변경이 없습니다.")),
+        group("div", "row", button(t("변경 기록 보기"), () => nav("live")))),
+      card(t("검증 상태"), element("p", report?.current && report.errors ? "error" : "muted",
+        report ? (report.current ? t("확인된 진단 ") + report.errors + t("개 · 새 진단 ") + report.newErrors + t("개") : t("이전 코드에 대한 보고서가 있습니다.")) : t("아직 검증 보고서가 없습니다.")),
+        button(t("Change Guardian 열기"), () => nav("verify")))),
+    group("div", "columns", card(t("모듈 순환 ") + summary.cycles.total,
+      list(summary.cycles.items.map((cycle) => element("code", "path", cycle.join(" · "))), t("분석 범위에서 정적 import 순환이 감지되지 않았습니다."))),
+    card(t("가져온 패키지"), list(summary.packages.map(({ name, total }) => group("div", "split", element("code", "path", name), element("span", "muted", total + t("개 파일")))), t("외부 패키지 참조를 찾지 못했습니다.")))),
+    group("div", "columns", card(t("참조 미발견 후보 ") + summary.unusedCandidates.total,
+      list(summary.unusedCandidates.items.map((item) => element("span", "path", item.qualifiedName + " · " + item.file + ":" + item.line)), t("표시할 후보가 없습니다."))),
+    card(t("불확실한 관계 ") + summary.uncertain.total, list(summary.uncertain.items.map((item) => element("span", "path", item.file + ":" + item.line + " · " + item.evidence)), t("표시할 관계가 없습니다.")))),
+    compilerPanel(), state.progress?.state === "ready" && await analysis.packages());
 }
 
 async function impact() {
   const matches = await request("search", { query: state.impactQuery });
   const select = element("select", "");
-  select.setAttribute("aria-label", "수정 대상 심볼");
+  select.setAttribute("aria-label", t("수정 대상 심볼"));
   for (const item of matches.items) {
     const option = element("option", "", item.qualifiedName + " · " + item.file + ":" + item.line);
     option.value = item.id;
@@ -362,9 +401,9 @@ async function impact() {
   if (matches.items.some(({ id }) => id === state.impactId)) select.value = state.impactId;
   select.addEventListener("change", () => { state.impactId = select.value; state.impact = null; void render(); });
   const kind = element("select");
-  kind.setAttribute("aria-label", "변경 유형");
-  const types = { "": "변경 유형 · 일반", rename: "이름", signature: "시그니처", parameters: "매개변수", "return-type": "반환 타입",
-    interface: "인터페이스", body: "본문", unit: "데이터 단위", behavior: "동작 의미", dependency: "새 의존 관계" };
+  kind.setAttribute("aria-label", t("변경 유형"));
+  const types = { "": t("변경 유형 · 일반"), rename: t("이름"), signature: t("시그니처"), parameters: t("매개변수"), "return-type": t("반환 타입"),
+    interface: t("인터페이스"), body: t("본문"), unit: t("데이터 단위"), behavior: t("동작 의미"), dependency: t("새 의존 관계") };
   for (const [value, label] of Object.entries(types)) {
     const option = element("option", "", label);
     option.value = value;
@@ -387,23 +426,23 @@ async function impact() {
     } catch (error) { state.message = error.message; }
     void render();
   };
-  const run = button("영향 분석 실행", () => runImpact(), "primary");
+  const run = button(t("영향 분석 실행"), () => runImpact(), "primary");
   run.disabled = !matches.items.length;
-  const form = searchForm(state.impactQuery, "심볼 이름 검색", (query) => { state.impactQuery = query; state.impact = null; void render(); });
+  const form = searchForm(state.impactQuery, t("심볼 이름 검색"), (query) => { state.impactQuery = query; state.impact = null; void render(); });
   const result = state.impact;
-  const content = [card("변경할 심볼", form, group("div", "row", select, kind, run),
-    element("p", "kicker", "검색 결과 " + matches.total + "개 중 " + matches.items.length + "개"))];
+  const content = [card(t("변경할 심볼"), form, group("div", "row", select, kind, run),
+    element("p", "kicker", t("검색 결과 ") + matches.total + t("개 중 ") + matches.items.length + t("개")))];
   if (result) {
     const stale = state.impactRevision !== state.data.status.revision;
     content.push(group("div", "row", element("span", "chip", result.target.file + ":" + result.target.line),
       element("span", "small muted", state.impactMs + " ms"),
-      stale && element("span", "warning", "이전 인덱스의 분석 결과")));
+      stale && element("span", "warning", t("이전 인덱스의 분석 결과"))));
     if (result.ranking) {
       const { priority, candidates, candidateCount } = result.ranking;
-      const labels = { "compiler-error": "컴파일 오류", "symbol-reference": "심볼 참조", "type-use": "타입 사용", call: "호출",
-        "return-value-used": "반환값 사용", "module-path": "모듈 경로", "shared-barrel": "공유 진입점 경유",
-        "related-test": "관련 테스트", uncertain: "정적 확인 한계" };
-      const ways = [["priority", "우선 검토 " + priority.length], ["candidates", "전체 후보 " + candidateCount]].map(([key, label]) => {
+      const labels = { "compiler-error": t("컴파일 오류"), "symbol-reference": t("심볼 참조"), "type-use": t("타입 사용"), call: t("호출"),
+        "return-value-used": t("반환값 사용"), "module-path": t("모듈 경로"), "shared-barrel": t("공유 진입점 경유"),
+        "related-test": t("관련 테스트"), uncertain: t("정적 확인 한계") };
+      const ways = [["priority", t("우선 검토 ") + priority.length], ["candidates", t("전체 후보 ") + candidateCount]].map(([key, label]) => {
         const control = button(label, () => { state.impactView = key; void render(); });
         control.setAttribute("aria-pressed", String(state.impactView === key));
         return control;
@@ -413,43 +452,43 @@ async function impact() {
         return group("div", "trace-card", element("strong", "path", file),
           element("span", "small muted", evidence.map(({ reason }) => labels[reason]).join(" · ")),
           path.length && element("span", "small path", path.map(({ file, line, imports }) => file + ":" + line + " → " + imports).join(" · ")),
-          position && button("근거 코드 보기", () => openLocation(file, position.line)));
+          position && button(t("근거 코드 보기"), () => openLocation(file, position.line)));
       });
       const next = result.offset + result.limit;
       const pager = state.impactView === "candidates" && group("div", "row",
-        result.offset > 0 && button("이전 후보", () => runImpact(Math.max(0, result.offset - result.limit))),
-        next < candidateCount && button("다음 후보", () => runImpact(next)));
-      content.push(card("영향 후보", group("div", "row", ...ways), list(rows, "이 범위에서 확인한 후보가 없습니다."), pager));
+        result.offset > 0 && button(t("이전 후보"), () => runImpact(Math.max(0, result.offset - result.limit))),
+        next < candidateCount && button(t("다음 후보"), () => runImpact(next)));
+      content.push(card(t("영향 후보"), group("div", "row", ...ways), list(rows, t("이 범위에서 확인한 후보가 없습니다.")), pager));
     }
     const direct = result.direct.map(({ file, references, referenceCount }) => group("div", "trace-card",
-      element("strong", "", file), element("span", "path", referenceCount + "개 참조 · " + references.map(({ line, column }) => line + ":" + column).join(", "))));
+      element("strong", "", file), element("span", "path", referenceCount + t("개 참조 · ") + references.map(({ line, column }) => line + ":" + column).join(", "))));
     const indirect = result.indirect.map(({ file, chain }) => group("div", "trace-card", element("strong", "", file), element("span", "path",
       chain.map((edge) => edge.file + ":" + edge.line + " → " + edge.imports).join(" · "))));
-    content.push(group("div", "columns", card("직접 심볼 참조 " + result.directFileCount, list(direct, "확인된 직접 참조가 없습니다.")),
-      card("간접 import 경로 " + result.indirectFileCount, list(indirect, "확인된 간접 경로가 없습니다."))));
-    content.push(card("심볼에서 이어지는 관계", traces(result.relatedSymbols.items)));
+    content.push(group("div", "columns", card(t("직접 심볼 참조 ") + result.directFileCount, list(direct, t("확인된 직접 참조가 없습니다."))),
+      card(t("간접 import 경로 ") + result.indirectFileCount, list(indirect, t("확인된 간접 경로가 없습니다.")))));
+    content.push(card(t("심볼에서 이어지는 관계"), traces(result.relatedSymbols.items)));
     const findings = result.findings;
-    if (findings) content.push(card("확인된 오류와 검토 후보",
+    if (findings) content.push(card(t("확인된 오류와 검토 후보"),
       list(findings.confirmedErrors.map(({ message, location }) => element("p", "error", location.file + ":" + location.line + " · " + message)),
-        "이 조회 범위의 컴파일러 오류가 없습니다."),
-      disclosure("추가 검토할 모듈 " + findings.potential.length, list(findings.potential.map(({ file }) => element("code", "path", file)), "표시할 모듈이 없습니다.")),
-      disclosure("판단이 어려운 관계 " + findings.unknown.length, list(findings.unknown.map(({ file, line, evidence }) => element("span", "path", file + ":" + line + " · " + evidence)), "표시할 관계가 없습니다.")),
-      button("Code Map에서 영향 범위 보기", () => {
+        t("이 조회 범위의 컴파일러 오류가 없습니다.")),
+      disclosure(t("추가 검토할 모듈 ") + findings.potential.length, list(findings.potential.map(({ file }) => element("code", "path", file)), t("표시할 모듈이 없습니다."))),
+      disclosure(t("판단이 어려운 관계 ") + findings.unknown.length, list(findings.unknown.map(({ file, line, evidence }) => element("span", "path", file + ":" + line + " · " + evidence)), t("표시할 관계가 없습니다."))),
+      button(t("Code Map에서 영향 범위 보기"), () => {
         state.mode = "files"; state.mapScope = "impact"; state.mapOffset = 0; state.folder = ""; state.query = "";
         state.node = "file:" + result.target.file; nav("map");
       })));
-    if (state.data.report?.current) content.push(card("현재 Guardian 진단", element("p", state.data.report.errors ? "error" : "success",
-      state.data.report.errors ? "확인된 타입 오류 " + state.data.report.errors + "개 · 자세한 위치는 Change Guardian에서 확인" : "TypeScript 오류 0개")));
+    if (state.data.report?.current) content.push(card(t("현재 Guardian 진단"), element("p", state.data.report.errors ? "error" : "success",
+      state.data.report.errors ? t("확인된 타입 오류 ") + state.data.report.errors + t("개 · 자세한 위치는 Change Guardian에서 확인") : t("TypeScript 오류 0개"))));
   }
   return group("div", "stack", ...content);
 }
 
 function live() {
-  const labels = { added: "생성", modified: "수정", deleted: "삭제", renamed: "이동·이름 변경" };
+  const labels = { added: t("생성"), modified: t("수정"), deleted: t("삭제"), renamed: t("이동·이름 변경") };
   const changes = state.data.live.map((batch) => {
     const entries = batch.changes.files.items.map((file) => group("div", "split",
       group("div", "trace-card", element("span", "", labels[file.kind]), element("code", "path", file.from ? file.from + " → " + file.path : file.path)),
-      button("Diff 보기", async () => {
+      button(t("Diff 보기"), async () => {
         try { state.diff = { file: file.path, ...(await request("diff", { revision: batch.revision, file: file.path })) }; void render(); }
         catch (error) { state.message = error.message; void render(); }
       })));
@@ -458,18 +497,18 @@ function live() {
       ({ qualifiedName, file, line }) => element("span", "path", kind + " · " + qualifiedName + " · " + file + ":" + line)));
     const edges = ["added", "removed"].flatMap((kind) => batch.changes.relations[kind].items.map(
       ({ from, to, kind: relation, file, line }) => element("span", "path", kind + " · " + relation + " · " + from + " → " + to + " · " + file + ":" + line)));
-    return card("리비전 " + batch.revision + " · " + time(batch.at),
-      element("p", "kicker", "수정 주체 미확인" + (batch.changes.branchChanged ? " · " + (batch.previousBranch ?? "—") + " → " + (batch.branch ?? "—") : "")),
-      list(entries, "파일 변경이 없는 브랜치 전환"),
-      disclosure("심볼 변경 " + (symbolChanges.added.total + symbolChanges.removed.total + symbolChanges.modified.total), list(symbols, "심볼 변화가 없습니다.")),
-      disclosure("관계 변경 " + (batch.changes.relations.added.total + batch.changes.relations.removed.total), list(edges, "관계 변화가 없습니다.")));
+    return card(t("리비전 ") + batch.revision + " · " + time(batch.at),
+      element("p", "kicker", t("수정 주체 미확인") + (batch.changes.branchChanged ? " · " + (batch.previousBranch ?? "—") + " → " + (batch.branch ?? "—") : "")),
+      list(entries, t("파일 변경이 없는 브랜치 전환")),
+      disclosure(t("심볼 변경 ") + (symbolChanges.added.total + symbolChanges.removed.total + symbolChanges.modified.total), list(symbols, t("심볼 변화가 없습니다."))),
+      disclosure(t("관계 변경 ") + (batch.changes.relations.added.total + batch.changes.relations.removed.total), list(edges, t("관계 변화가 없습니다."))));
   });
   const diff = state.diff;
-  const preview = diff && card(diff.file, diff.clipped && element("p", "kicker", "변경 구간의 시작부터 일부 줄을 표시합니다."),
+  const preview = diff && card(diff.file, diff.clipped && element("p", "kicker", t("변경 구간의 시작부터 일부 줄을 표시합니다.")),
     group("div", "columns",
-      group("div", "stack", element("h3", "", "변경 전"), sourceLines(diff.before, diff.startLine, diff.changedFrom, diff.oldChangedTo, "removed")),
-      group("div", "stack", element("h3", "", "변경 후"), sourceLines(diff.after, diff.startLine, diff.changedFrom, diff.newChangedTo, "added"))));
-  return group("div", "stack", preview, ...(changes.length ? changes : [card("변경 기록", element("p", "muted", "현재 세션에서 확인된 변경이 아직 없습니다."))]));
+      group("div", "stack", element("h3", "", t("변경 전")), sourceLines(diff.before, diff.startLine, diff.changedFrom, diff.oldChangedTo, "removed")),
+      group("div", "stack", element("h3", "", t("변경 후")), sourceLines(diff.after, diff.startLine, diff.changedFrom, diff.newChangedTo, "added"))));
+  return group("div", "stack", preview, ...(changes.length ? changes : [card(t("변경 기록"), element("p", "muted", t("현재 세션에서 확인된 변경이 아직 없습니다.")))]));
 }
 
 function formatCommand(command) {
@@ -482,7 +521,7 @@ async function guardian() {
   const action = (label, command, args, main = false) => {
     const control = button(label, async () => {
       for (const item of actions) item.disabled = true;
-      state.message = command === "verify" ? "검증을 실행하는 중입니다." : "현재 상태를 저장하는 중입니다.";
+      state.message = command === "verify" ? t("검증을 실행하는 중입니다.") : t("현재 상태를 저장하는 중입니다.");
       paintStatus(state.data.status);
       try { await request(command, args); state.message = ""; }
       catch (error) { state.message = error.message; }
@@ -491,55 +530,55 @@ async function guardian() {
     actions.push(control);
     return control;
   };
-  const save = action(data.baseline ? "기준점 다시 저장" : "기준점 저장", "baseline", {}, !data.baseline);
-  const check = action("타입·관계 검증", "verify", { tests: false }, !!data.baseline);
-  const test = data.testPolicy.command && action("표시된 테스트 실행 승인", "verify", { tests: true });
+  const save = action(data.baseline ? t("기준점 다시 저장") : t("기준점 저장"), "baseline", {}, !data.baseline);
+  const check = action(t("타입·관계 검증"), "verify", { tests: false }, !!data.baseline);
+  const test = data.testPolicy.command && action(t("표시된 테스트 실행 승인"), "verify", { tests: true });
   check.disabled = !data.baseline || data.verifying;
   save.disabled = data.verifying;
   if (test) test.disabled = !data.baseline || data.verifying;
   const current = await request("report");
-  const controls = card("검증 기준점",
-    element("p", "muted", data.baseline ? "저장 " + time(data.baseline.at) + " · 기존 타입 오류 " + data.baseline.errors + "개" : "수정 전에 현재 상태를 기준점으로 저장하세요."),
+  const controls = card(t("검증 기준점"),
+    element("p", "muted", data.baseline ? t("저장 ") + time(data.baseline.at) + t(" · 기존 타입 오류 ") + data.baseline.errors + t("개") : t("수정 전에 현재 상태를 기준점으로 저장하세요.")),
     group("div", "row", save, check),
     data.storedError && element("p", "error", data.storedError));
-  const policy = card("테스트 실행 범위",
+  const policy = card(t("테스트 실행 범위"),
     element("span", "path", data.testPolicy.cwd),
-    data.testPolicy.command ? element("pre", "output", formatCommand(data.testPolicy.command)) : element("p", "muted", "실행을 허용한 테스트 파일이 없습니다."),
+    data.testPolicy.command ? element("pre", "output", formatCommand(data.testPolicy.command)) : element("p", "muted", t("실행을 허용한 테스트 파일이 없습니다.")),
     test);
-  if (!current) return group("div", "stack", group("div", "columns", controls, policy));
+  if (!current) return group("div", "stack", group("div", "columns", controls, policy), compilerPanel());
   const diagnostics = (title, entries) => card(title + " " + entries.total, list(entries.items.map((entry) => group("div", "trace-card",
     entry.location && element("code", "path", entry.location.file + ":" + entry.location.line + ":" + entry.location.column),
-    element("span", "", "TS" + entry.code + " " + entry.message))), "표시할 진단이 없습니다."));
+    element("span", "", "TS" + entry.code + " " + entry.message))), t("표시할 진단이 없습니다.")));
   return group("div", "stack", group("div", "columns", controls, policy),
-    group("div", "row", element("span", "chip", "검증 " + time(current.at)),
-      element("span", data.report?.current ? "success" : "warning", data.report?.current ? "현재 인덱스와 일치" : "이전 코드에 대한 검증"),
-      element("span", current.compiler.passed ? "success" : "error", current.compiler.passed ? "타입 검사 통과" : "타입 오류 " + current.compiler.errorCount + "개")),
-    group("div", "columns", diagnostics("새 진단", current.diagnostics.introduced), diagnostics("기존 진단", current.diagnostics.existing)),
-    current.architecture && card("새 아키텍처 위반 " + current.architecture.added.total,
+    group("div", "row", element("span", "chip", t("검증 ") + time(current.at)),
+      element("span", data.report?.current ? "success" : "warning", data.report?.current ? t("현재 인덱스와 일치") : t("이전 코드에 대한 검증")),
+      element("span", current.compiler.passed ? "success" : "error", current.compiler.passed ? t("타입 검사 통과") : t("타입 오류 ") + current.compiler.errorCount + t("개"))),
+    group("div", "columns", diagnostics(t("새 진단"), current.diagnostics.introduced), diagnostics(t("기존 진단"), current.diagnostics.existing)),
+    current.architecture && card(t("새 아키텍처 위반 ") + current.architecture.added.total,
       list(current.architecture.added.items.map((issue) => group("div", "trace-card", element("strong", "", issue.ruleName),
-        element("code", "path", issue.location.file + (issue.location.line ? ":" + issue.location.line : "")))), "저장된 검증에 새 위반이 없습니다."),
-      button("Architecture Guardian 열기", () => nav("architecture"))),
-    group("div", "columns", card("새 타입 오류가 없는 변경 파일", list(current.typecheckCleanChanges.map((file) => element("code", "path", file)), "해당 파일이 없습니다.")),
-      card("추가 검토", list(current.review.map(({ file, chain }) => group("div", "trace-card", element("strong", "", file),
-        element("span", "path", chain.join(" → ")))), "정적 경로에서 추가 검토 대상을 찾지 못했습니다."))),
-    card("테스트 결과와 확인 범위",
-      current.tests && element("p", current.tests.passed ? "success" : "error", current.tests.passed ? "테스트 통과" : current.tests.timedOut ? "시간 제한에 도달했습니다." : "테스트 종료 코드 " + current.tests.exitCode),
+        element("code", "path", issue.location.file + (issue.location.line ? ":" + issue.location.line : "")))), t("저장된 검증에 새 위반이 없습니다.")),
+      button(t("Architecture Guardian 열기"), () => nav("architecture"))),
+    group("div", "columns", card(t("새 타입 오류가 없는 변경 파일"), list(current.typecheckCleanChanges.map((file) => element("code", "path", file)), t("해당 파일이 없습니다."))),
+      card(t("추가 검토"), list(current.review.map(({ file, chain }) => group("div", "trace-card", element("strong", "", file),
+        element("span", "path", chain.join(" → ")))), t("정적 경로에서 추가 검토 대상을 찾지 못했습니다.")))),
+    compilerPanel(), card(t("테스트 결과와 확인 범위"),
+      current.tests && element("p", current.tests.passed ? "success" : "error", current.tests.passed ? t("테스트 통과") : current.tests.timedOut ? t("시간 제한에 도달했습니다.") : t("테스트 종료 코드 ") + current.tests.exitCode),
       current.tests && element("pre", "output", current.tests.output),
-      list(current.unverified.map((message) => element("span", "muted", message)), "표시할 항목이 없습니다.")));
+      list(current.unverified.map((message) => element("span", "muted", message)), t("표시할 항목이 없습니다."))));
 }
 
 function agents() {
   const { activity, root, serverEntry } = state.data;
   const sessions = list(activity.sessions.map((item) => group("div", "split", group("div", "trace-card",
-    element("strong", "", item.client || "클라이언트 이름 미확인"), element("span", "path", "최근 활동 " + time(item.lastEvent))),
-    element("span", item.state === "running" ? "chip success" : "chip", item.state === "running" ? "실행 중" : "종료"))), "기록된 MCP 세션이 없습니다.");
-  const headers = group("tr", "", ...["시각", "클라이언트", "도구", "소요 시간", "상태"].map((name) => element("th", "", name)));
+    element("strong", "", item.client || t("클라이언트 이름 미확인")), element("span", "path", t("최근 활동 ") + time(item.lastEvent))),
+    element("span", item.state === "running" ? "chip success" : "chip", item.state === "running" ? t("실행 중") : t("종료")))), t("기록된 MCP 세션이 없습니다."));
+  const headers = group("tr", "", ...[t("시각"), t("클라이언트"), t("도구"), t("소요 시간"), t("상태")].map((name) => element("th", "", name)));
   const rows = activity.calls.map((entry) => group("tr", "",
-    element("td", "", time(entry.at)), element("td", "", entry.client || "미확인"), element("td", "path", entry.tool),
-    element("td", "", entry.elapsedMs + " ms"), element("td", entry.status === "ok" ? "success" : "error", entry.status === "ok" ? "성공" : "오류")));
-  return group("div", "stack", card("MCP 세션", element("span", "path", root), activity.error && element("p", "error", activity.error), sessions),
-    card("실제 도구 호출", rows.length ? group("table", "", group("thead", "", headers), group("tbody", "", ...rows)) : element("p", "muted", "이 프로젝트에 저장된 호출이 없습니다.")),
-    card("Codex 연결", element("p", "muted", "아래 명령으로 대상 프로젝트를 등록한 뒤 새 Codex 세션을 시작하세요."),
+    element("td", "", time(entry.at)), element("td", "", entry.client || t("미확인")), element("td", "path", entry.tool),
+    element("td", "", entry.elapsedMs + " ms"), element("td", entry.status === "ok" ? "success" : "error", entry.status === "ok" ? t("성공") : t("오류"))));
+  return group("div", "stack", card(t("MCP 세션"), element("span", "path", root), activity.error && element("p", "error", activity.error), sessions),
+    card(t("실제 도구 호출"), rows.length ? group("table", "", group("thead", "", headers), group("tbody", "", ...rows)) : element("p", "muted", t("이 프로젝트에 저장된 호출이 없습니다."))),
+    card(t("Codex 연결"), element("p", "muted", t("아래 명령으로 대상 프로젝트를 등록한 뒤 새 Codex 세션을 시작하세요.")),
       element("pre", "output", "codex mcp add codemind -- node " + [serverEntry, root].map((path) => JSON.stringify(path.replaceAll("\\", "/"))).join(" "))));
 }
 
@@ -551,10 +590,10 @@ async function render() {
   observer?.disconnect();
   const [title, subtitle] = titles[state.view];
   const head = group("div", "view-head", group("div", "", element("h1", "", title), element("p", "", subtitle)),
-    state.data?.status.revision ? element("span", "chip", "리비전 " + state.data.status.revision) : null);
+    state.data?.status.revision ? element("span", "chip", t("리비전 ") + state.data.status.revision) : null);
   try {
     if (state.progress) paintStatus(state.progress);
-    if (!state.data?.overview) { outlet.replaceChildren(head, element("p", "empty", "분석 결과를 기다리고 있습니다.")); return; }
+    if (!state.data?.overview) { outlet.replaceChildren(head, element("p", "empty", t("분석 결과를 기다리고 있습니다."))); return; }
     const views = { overview, map: codeMap, impact, live, verify: guardian, ...analysis, ...shared, agents: () => shared.agents(agents()) };
     const content = await views[state.view]();
     if (id === renderId) outlet.replaceChildren(head, content);

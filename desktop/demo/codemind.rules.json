@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "layers": [
+    { "id": "ui", "name": "Presentation", "paths": ["src/ui/**"] },
+    { "id": "service", "name": "Service", "paths": ["src/service/**"] },
+    { "id": "data", "name": "Data", "paths": ["src/data/**"] }
+  ],
+  "rules": [
+    { "id": "ui-via-service", "kind": "dependency", "name": "UI accesses inventory through the service", "from": ["src/ui/**"], "deny": ["src/data/**"], "severity": "error" },
+    { "id": "no-cycle", "kind": "cycle", "name": "Avoid circular dependencies", "severity": "warning" }
+  ]
+}

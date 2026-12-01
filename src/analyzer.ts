@@ -4,9 +4,10 @@ import { analyzeProjectImpact, type ImpactQuery } from "./impact.ts";
 import { checkProject } from "./project.ts";
 import { sourceLanguage } from "./project-discovery.ts";
 import { buildGraph, type CodeGraph } from "./relations.ts";
+import type { AnalysisScope } from "./analysis-scope.ts";
 
 type Analyzer<Session, Model, Graph, Impact, Diagnostics> = {
-  discoverAndOpen: (root: string, check?: () => void) => Session;
+  discoverAndOpen: (root: string, check?: () => void, scope?: AnalysisScope) => Session;
   supportsFile: (file: string) => boolean;
   graph: (project: Model, previous?: Graph, changed?: Set<string>, check?: () => void) => Graph;
   impact: (project: Model, query: ImpactQuery) => Impact;

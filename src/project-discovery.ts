@@ -4,6 +4,7 @@ import ts from "typescript";
 import { parse as readYaml } from "yaml";
 import { canonical, ignoredPath, inside, resolveProjectFile, retryWindowsRead } from "./project-paths.ts";
 import { digest, type ProjectInputs } from "./project-inputs.ts";
+import { defaultAnalysisScope, excludedByScope, scopeKey, type AnalysisScope } from "./analysis-scope.ts";
 
 const sources = /\.(?:[cm]?[jt]s|[jt]sx)$/i;
 const buildSettings = /^(?:package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-workspace\.yaml|pnpm-lock\.yaml|yarn\.lock)$/i;
@@ -24,6 +25,7 @@ export type ProjectLayout = {
   notes: string[];
   outputDirs: string[];
   outputFiles: Set<string>;
+  scope: AnalysisScope;
 };
 
 type Entries = { files: string[]; directories: string[] };
@@ -37,7 +39,7 @@ const matchFiles = (ts as typeof ts & { matchFiles: (
   depth: number | undefined, directory: (path: string) => Entries, realpath: (path: string) => string,
 ) => string[] }).matchFiles;
 
-function inventory(root: string, check: () => void) {
+function inventory(root: string, check: () => void, scope: AnalysisScope) {
   const found: string[] = [];
   const tree = new Map<string, Entries>();
   const directories = [""];
@@ -50,7 +52,7 @@ function inventory(root: string, check: () => void) {
     tree.set(canonical(resolve(root, folder)), index);
     for (const entry of entries) {
       const file = folder ? folder + "/" + entry.name : entry.name;
-      if (ignoredPath(file) || entry.isSymbolicLink()) continue;
+      if (ignoredPath(file) || excludedByScope(scope, file) || entry.isSymbolicLink()) continue;
       if (++count > maxEntries) throw new Error("Workspace discovery exceeded 75,000 entries. Select a narrower project root.");
       if (entry.isDirectory()) {
         directories.push(file);
@@ -66,8 +68,8 @@ function inventory(root: string, check: () => void) {
   return { entries: found.sort(), tree, inventoryKey };
 }
 
-export function currentInventoryKey(root: string, check: () => void) {
-  return inventory(root, check).inventoryKey;
+export function currentInventoryKey(root: string, check: () => void, scope = defaultAnalysisScope) {
+  return inventory(root, check, scope).inventoryKey;
 }
 
 function manifest(text?: string): { name?: unknown; workspaces?: unknown } {
@@ -105,8 +107,8 @@ function packageFolders(files: string[], patterns: unknown[], notes: string[]) {
       !globs.some((pattern) => pattern.startsWith("!") && matchesGlob(folder, pattern.slice(1))))];
 }
 
-export function discoverProject(root: string, io: ProjectInputs): ProjectLayout {
-  const { entries, tree, inventoryKey } = inventory(root, io.check);
+export function discoverProject(root: string, io: ProjectInputs, scope = defaultAnalysisScope): ProjectLayout {
+  const { entries, tree, inventoryKey } = inventory(root, io.check, scope);
   const known = new Set(entries);
   const notes: string[] = [];
   const folders = packageFolders(entries, workspacePatterns(known, root, io, notes), notes);
@@ -133,7 +135,7 @@ export function discoverProject(root: string, io: ProjectInputs): ProjectLayout 
     io.check();
     const path = inside(root, full);
     const physical = path && resolveProjectFile(root, path);
-    if (!physical) throw new ConfigUnavailable("A TypeScript project reference is missing or outside the selected root.");
+    if (!physical || excludedByScope(scope, inside(root, physical)!)) throw new ConfigUnavailable("A TypeScript project reference is missing, excluded, or outside the selected root.");
     const id = inside(root, physical)!;
     if (configs.has(canonical(id))) return;
     if (configs.size >= maxConfigs) throw new Error("Workspace discovery exceeded 80 TypeScript configs.");
@@ -155,7 +157,12 @@ export function discoverProject(root: string, io: ProjectInputs): ProjectLayout 
     for (const reference of config.projectReferences ?? []) add(ts.resolveProjectReferencePath(reference));
   }
 
-  for (const folder of folders) {
+  if (scope.config) {
+    add(resolve(root, scope.config));
+    notes.push("Scoped analysis starts at " + scope.config + " and includes reachable references and dependencies.");
+  }
+  if (scope.exclude.length) notes.push("Excluded directories: " + scope.exclude.join(", "));
+  for (const folder of scope.config ? [] : folders) {
     const dir = resolve(root, folder);
     const names = ["tsconfig.json", "jsconfig.json"].map((file) => resolve(dir, file));
     const choice = names.find((name) => io.fileExists(name));
@@ -175,7 +182,7 @@ export function discoverProject(root: string, io: ProjectInputs): ProjectLayout 
   if (!configs.size) throw new Error("No tsconfig.json, jsconfig.json, or configured workspace projects were found in the selected directory.");
 
   const configsList = [...configs.values()];
-  const packageList = [...new Set([...folders, ...configsList.map(({ directory }) => directory)])].flatMap((directory) => {
+  const packageList = [...new Set([...(scope.config ? [] : folders), ...configsList.map(({ directory }) => directory)])].flatMap((directory) => {
     const manifestPath = directory === "." ? "package.json" : directory + "/package.json";
     if (!known.has(manifestPath) && directory !== ".") return [];
     const name = manifest(io.readFile(resolve(root, manifestPath))).name;
@@ -187,9 +194,10 @@ export function discoverProject(root: string, io: ProjectInputs): ProjectLayout 
   const settingsList = [...settings].sort();
   const sourceInventory = entries.filter((path) => sources.test(path));
   return {
-    inventoryKey,
+    inventoryKey, scope,
     key: digest(JSON.stringify([ts.version, settingsList.map((path) => [path, digest(io.readFile(resolve(root, path)) ?? "")]),
-      configsList.map(({ id, config }) => [id, config.fileNames, config.projectReferences, config.options]), sourceInventory])),
+      configsList.map(({ id, config }) => [id, config.fileNames, config.projectReferences, config.options]), sourceInventory,
+      ...(scopeKey(scope) ? [scopeKey(scope)] : [])])),
     configs: configsList, packages: packageList, inventory: sourceInventory, settings: settingsList,
     notes, outputDirs, outputFiles,
   };

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CodeMind</title>
+  <link rel="stylesheet" href="/shell.css">
+  <script type="module" src="/renderer.js"></script>
+</head>
+<body>
+  <header class="appbar">
+    <button id="home" class="brand" type="button"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>CodeMind</button>
+    <span id="version" class="version"></span>
+    <span id="bar-project" class="bar-project"></span>
+    <div class="app-actions">
+      <button id="documentation" type="button"></button>
+      <button id="settings" type="button"></button>
+    </div>
+  </header>
+  <div id="message" class="message" role="status" hidden></div>
+  <main id="screen"></main>
+</body>
+</html>

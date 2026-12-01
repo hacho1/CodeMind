@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { parentPort, workerData } from "node:worker_threads";
 import { z } from "zod";
 import { Collaboration, acceptInput, conflictInput, finishInput, handoffInput, handoffQuery, idInput, memoryQuery, progressInput, recordMemoryInput, startTaskInput, taskQuery } from "./collaboration.ts";
-import { applyRegistration, bridgeApply, bridgePreview, hub, previewRegistration } from "./agent-config.ts";
+import { applyRegistration, bridgeAgent, bridgeApply, bridgePreview, hub, previewRegistration, probeRegistration } from "./agent-config.ts";
 import { contextInput, relevantContext } from "./context.ts";
 import { changeKinds } from "./impact-ranking.ts";
 import { baseline, captureBaseline, snapshotDiff, testEvidenceCurrent, testPolicy, verify } from "./guardian.ts";
@@ -14,20 +14,26 @@ import { architectureRules } from "./architecture.ts";
 import { architectureReport, changeRisks } from "./inspection.ts";
 import { structure, workspacePackages } from "./workspace-queries.ts";
 import { analysisPage } from "./mcp-analysis.ts";
+import { analysisScopeSchema, excludedByScope } from "./analysis-scope.ts";
+import { compilerCompatibility } from "./compiler-compatibility.ts";
+import { previewRules, readRuleDraft, saveRules } from "./rule-editor.ts";
+import { seedDemo } from "./demo.ts";
 
 if (!parentPort) throw new Error("CodeMind dashboard needs an analysis worker.");
 const channel = parentPort;
-const { root, tests, cancellation } = workerData as { root: string; tests: string[]; cancellation: Int32Array };
+const { root, tests, cancellation, scope, demo } = workerData as { root: string; tests: string[]; cancellation: Int32Array; scope?: unknown; demo?: boolean };
 const serverEntry = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./server.ts" : "./server.js", import.meta.url));
-const workspace = new Workspace(root, (status) => channel.postMessage({ status }), { cancelled: () => Atomics.load(cancellation, 0) !== 0 });
-const approved = testPolicy(workspace.root, tests);
+const workspace = new Workspace(root, (status) => channel.postMessage({ status }), {
+  scope: analysisScopeSchema.parse(scope ?? {}), cancelled: () => Atomics.load(cancellation, 0) !== 0,
+});
+const approved = testPolicy(workspace.root, tests.filter((file) => !excludedByScope(workspace.scope, file.replaceAll("\\", "/"))));
 workspace.startWatching();
 try { workspace.refresh(); } catch { /* Keep an index error visible in the dashboard. */ }
 
 let storedError = "";
 function readSaved() {
   try {
-    const saved = baseline(workspace.root);
+    const saved = baseline(workspace.root, workspace.scopeKey);
     return saved && { at: saved.snapshot.capturedAt, errors: saved.compiler.errorCount };
   } catch (error) {
     storedError = String(error);
@@ -36,8 +42,9 @@ function readSaved() {
 }
 let baselineInfo = readSaved();
 let report: Awaited<ReturnType<typeof verify>> | null = null;
-try { report = readState(workspace.root, "validation.json"); } catch (error) { storedError = String(error); }
+try { report = readState(workspace.root, "validation.json", workspace.scopeKey); } catch (error) { storedError = String(error); }
 let verifying = false;
+const closing = new AbortController();
 
 const text = z.string().max(500);
 const id = text.min(1);
@@ -55,6 +62,9 @@ const operation = z.discriminatedUnion("name", [
   z.object({ name: z.literal("verify"), tests: z.boolean() }),
   z.object({ name: z.literal("report") }),
   z.object({ name: z.literal("architecture"), ...analysisPage }),
+  z.object({ name: z.literal("rules_open") }),
+  z.object({ name: z.literal("rules_preview"), text: z.string().max(65_536) }),
+  z.object({ name: z.literal("rules_save"), text: z.string().max(65_536), expectation: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.object({ name: z.literal("change_risks"), ...analysisPage }),
   z.object({ name: z.literal("performance"), ...analysisPage }),
   z.object({ name: z.literal("packages"), ...analysisPage }),
@@ -62,6 +72,10 @@ const operation = z.discriminatedUnion("name", [
 
 const localUser = { channel: "dashboard", label: "local-user" } as const;
 const collaboration = new Collaboration(workspace);
+if (demo && workspace.current) {
+  try { seedDemo(workspace.root, collaboration); }
+  catch (error) { storedError = String(error); }
+}
 const collaborationOperation = z.discriminatedUnion("name", [
   z.object({ name: z.literal("collab_memory"), input: memoryQuery }),
   z.object({ name: z.literal("collab_record_memory"), input: recordMemoryInput }),
@@ -79,6 +93,7 @@ const collaborationOperation = z.discriminatedUnion("name", [
   z.object({ name: z.literal("collab_agents") }),
   z.object({ name: z.literal("collab_setup_preview"), input: bridgePreview }),
   z.object({ name: z.literal("collab_setup_apply"), input: bridgeApply }),
+  z.object({ name: z.literal("collab_setup_probe"), input: z.object({ agent: bridgeAgent }).strict() }),
 ]);
 
 async function handleCollaboration(value: unknown) {
@@ -100,9 +115,10 @@ async function handleCollaboration(value: unknown) {
       return relevantContext(collaboration, action.input, approved, await collaboration.query(), start);
     }
     case "collab_conflicts": return collaboration.conflicts(action.input);
-    case "collab_agents": return hub(collaboration, workspace.root, serverEntry);
-    case "collab_setup_preview": return previewRegistration(workspace.root, serverEntry, action.input);
-    case "collab_setup_apply": return applyRegistration(collaboration, workspace.root, serverEntry, action.input);
+    case "collab_agents": return hub(collaboration, workspace.root, serverEntry, workspace.scope);
+    case "collab_setup_preview": return previewRegistration(workspace.root, serverEntry, action.input, workspace.scope);
+    case "collab_setup_apply": return applyRegistration(collaboration, workspace.root, serverEntry, action.input, workspace.scope);
+    case "collab_setup_probe": return probeRegistration(workspace.root, serverEntry, action.input.agent, workspace.scope, closing.signal);
   }
 }
 
@@ -126,6 +142,7 @@ async function dispatch(value: unknown) {
       };
       return {
         root: workspace.root, name: basename(workspace.root), status: workspace.status, serverEntry,
+        compiler: compilerCompatibility(workspace.root, index?.project), scope: workspace.scope,
         overview: index && overview(index, workspace.status), live: liveHistory(workspace),
         baseline: baselineInfo, collaborationVersion: collaborationVersion(), report: activeReport, activity: agentActivity(workspace.root), verifying, storedError,
         testPolicy: { files: approved, command: approved.length ? [process.execPath, "--test", ...approved] : null, cwd: workspace.root },
@@ -167,21 +184,43 @@ async function dispatch(value: unknown) {
       if (verifying) throw new Error("Verification is already running.");
       verifying = true;
       try {
-        report = await verify(workspace, approved, request.tests);
+        report = await verify(workspace, approved, request.tests, closing.signal);
         return report;
       } finally { verifying = false; }
     case "report": return report;
     case "architecture": return { report: architectureReport(workspace, request), rules: architectureRules(workspace.root).rules.slice(0, 30) };
+    case "rules_open": return readRuleDraft(workspace.root);
+    case "rules_preview": return previewRules(workspace.root, request.text);
+    case "rules_save": {
+      const saved = saveRules(workspace.root, request.text, request.expectation);
+      workspace.refresh();
+      return saved;
+    }
     case "change_risks": return changeRisks(workspace, request, collaboration);
     case "performance": return structure(workspace, request);
     case "packages": return workspacePackages(workspace, request);
   }
 }
+const inFlight = new Set<Promise<void>>();
 channel.on("message", async ({ id, operation, control }) => {
+  if (closing.signal.aborted) return;
+  if (control === "shutdown") {
+    closing.abort();
+    workspace.close();
+    await Promise.allSettled(inFlight);
+    collaboration.close();
+    channel.close();
+    return;
+  }
   if (control) {
     try { workspace.refresh(); } catch { /* The progress channel carries paused and failed states. */ }
     return;
   }
-  try { channel.postMessage({ id, data: await dispatch(operation) }); }
-  catch (error) { channel.postMessage({ id, error: error instanceof Error ? error.message : String(error) }); }
+  const request = dispatch(operation).then(
+    (data) => { if (!closing.signal.aborted) channel.postMessage({ id, data }); },
+    (error) => { if (!closing.signal.aborted) channel.postMessage({ id, error: error instanceof Error ? error.message : String(error) }); },
+  );
+  inFlight.add(request);
+  await request;
+  inFlight.delete(request);
 });

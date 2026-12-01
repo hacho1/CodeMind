@@ -4,6 +4,7 @@ import { setImmediate } from "node:timers/promises";
 import ts from "typescript";
 import { canonical, inside, projectRealpath, projectStat, sensitivePath } from "./project-paths.ts";
 import { measured } from "./performance.ts";
+import { defaultAnalysisScope, excludedByScope, type AnalysisScope } from "./analysis-scope.ts";
 
 export const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 export type Probe = [kind: "read" | "file" | "dir" | "dirs" | "real", path: string, value: string | null];
@@ -23,15 +24,18 @@ export class ProjectInputs {
   readonly #metadata = new Map<string, ReturnType<typeof projectStat>>();
   readonly #observed = new Map<string, Probe>();
   readonly #root: string;
+  readonly #scope: AnalysisScope;
   readonly check: () => void;
 
-  constructor(root: string, check: () => void) {
+  constructor(root: string, check: () => void, scope = defaultAnalysisScope) {
     this.#root = root;
+    this.#scope = scope;
     this.check = check;
   }
 
   #within(path: string) {
-    return within(this.#root, path);
+    const local = inside(this.#root, path);
+    return (!local || !excludedByScope(this.#scope, local)) && within(this.#root, path);
   }
 
   #physical(path: string) {

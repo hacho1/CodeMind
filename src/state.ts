@@ -33,16 +33,18 @@ export function localStatePath(root: string, name: string, create: boolean) {
   return path;
 }
 
-export function readState<T>(root: string, name: StateName): T | null {
-  const path = localStatePath(root, name, false);
+const scopedName = (name: StateName, scope?: string) => scope ? name.replace(/\.json$/, "-" + scope + ".json") : name;
+
+export function readState<T>(root: string, name: StateName, scope?: string): T | null {
+  const path = localStatePath(root, scopedName(name, scope), false);
   const file = path && stat(path);
   if (!path || !file) return null;
   if (file.size > maxStateBytes) throw new Error("CodeMind state exceeds 48 MiB.");
   return JSON.parse(readFileSync(path, "utf8")) as T;
 }
 
-export function saveState(root: string, name: StateName, value: unknown) {
-  const path = localStatePath(root, name, true)!;
+export function saveState(root: string, name: StateName, value: unknown, scope?: string) {
+  const path = localStatePath(root, scopedName(name, scope), true)!;
   const data = JSON.stringify(value);
   if (Buffer.byteLength(data) > maxStateBytes) throw new Error("CodeMind state exceeds 48 MiB.");
   const temporary = path + "." + randomUUID() + ".tmp";

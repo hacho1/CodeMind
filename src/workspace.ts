@@ -7,6 +7,7 @@ import { typeScriptAnalyzer } from "./analyzer.ts";
 import { currentInventoryKey } from "./project-discovery.ts";
 import { ProjectInputs } from "./project-inputs.ts";
 import { measured, measuredAsync } from "./performance.ts";
+import { defaultAnalysisScope, excludedByScope, scopeKey, type AnalysisScope } from "./analysis-scope.ts";
 
 type FileState = { hash: string; text: string };
 export type Snapshot = {
@@ -18,6 +19,7 @@ export type Snapshot = {
   symbols: SymbolNode[];
   relations: Relation[];
   external?: CodeGraph["external"];
+  scopeKey?: string;
 };
 export type IndexState = { snapshot: Snapshot; project: Project; graph: CodeGraph };
 export type IndexStatus = {
@@ -166,6 +168,8 @@ export function compactChanges(changes: ReturnType<typeof compareSnapshots>, off
 
 export class Workspace {
   readonly root: string;
+  readonly scope: AnalysisScope;
+  readonly scopeKey?: string;
   readonly #session: ReturnType<typeof openProject>;
   readonly #notify: (status: IndexStatus) => void;
   #status: IndexStatus = { state: "indexing", revision: 0, watching: false };
@@ -182,9 +186,11 @@ export class Workspace {
   readonly changes: ChangeBatch[] = [];
 
   constructor(directory: string, notify: (status: IndexStatus) => void = () => {},
-    options: { cache?: boolean; cancelled?: () => boolean } = {}) {
+    options: { cache?: boolean; cancelled?: () => boolean; scope?: AnalysisScope } = {}) {
     this.#options = options;
-    this.#session = typeScriptAnalyzer.discoverAndOpen(directory, this.#checkpoint);
+    this.scope = options.scope ?? defaultAnalysisScope;
+    this.scopeKey = scopeKey(this.scope);
+    this.#session = typeScriptAnalyzer.discoverAndOpen(directory, this.#checkpoint, this.scope);
     this.root = this.#session.root;
     this.#notify = notify;
   }
@@ -230,10 +236,10 @@ export class Workspace {
       return snapshot.branch === branch && (snapshot.commit ?? null) === commit;
     };
     const matchesInventory = () =>
-      measured("inventory", () => currentInventoryKey(this.root, this.#checkpoint)) === project.layout.inventoryKey;
+      measured("inventory", () => currentInventoryKey(this.root, this.#checkpoint, this.scope)) === project.layout.inventoryKey;
     try {
       if (matchesGit() && matchesInventory()) {
-        const io = new ProjectInputs(this.root, this.#checkpoint);
+        const io = new ProjectInputs(this.root, this.#checkpoint, this.scope);
         const unchanged = () => this.#current === candidate && this.#generation === generation && this.#status.state === "ready";
         const equal = await measuredAsync("manifestValidation", () =>
           io.verify(project.manifest.probes, unchanged));
@@ -261,7 +267,7 @@ export class Workspace {
       this.#checkpoint();
       const previous = this.#current;
       const { branch, commit } = measured("gitIdentity", () => currentGit(this.root));
-      const saved = !previous && this.#options.cache !== false ? measured("storedIndexReadAndDecode", () => readIndex(this.root)) : undefined;
+      const saved = !previous && this.#options.cache !== false ? measured("storedIndexReadAndDecode", () => readIndex(this.root, this.scopeKey)) : undefined;
       const cacheCandidate = saved?.state === "found" && saved.stored.branch === branch && saved.stored.commit === commit ? saved : undefined;
       const force = this.#forceResolution || !!previous && previous.snapshot.branch !== branch;
       const project = this.#session.refresh(force, cacheCandidate?.stored.manifest, (stage) => {
@@ -291,13 +297,14 @@ export class Workspace {
       this.#checkpoint();
       const snapshot: Snapshot = {
         capturedAt: new Date().toISOString(), fingerprint, branch, commit, files,
+        ...(this.scopeKey ? { scopeKey: this.scopeKey } : {}),
         symbols: graph.symbols, relations: graph.relations, external: graph.external,
       };
       const revision = this.#status.revision + 1;
       let bytes = cacheHit ? cacheCandidate.bytes : 0;
       if (this.#options.cache !== false && !cacheHit) {
         this.#update({ state: "indexing", stage: "save" });
-        bytes = measured("storedIndexWrite", () => writeIndex(this.root, project.manifest, graph, branch, commit));
+        bytes = measured("storedIndexWrite", () => writeIndex(this.root, project.manifest, graph, branch, commit, this.scopeKey));
       }
       this.#current = { snapshot, project, graph };
       if (previous) {
@@ -342,7 +349,7 @@ export class Workspace {
     if (this.#poll) return;
     try {
       this.#watcher = watch(this.root, { recursive: true, persistent: false }, (event, name) => {
-        if (name && ignoredPath(name)) return;
+        if (name && (ignoredPath(name) || excludedByScope(this.scope, name.replaceAll("\\", "/")))) return;
         if (name && event === "change" && !/\.(?:[cm]?[jt]sx?|json|ya?ml|lock)$/i.test(name)) return;
         this.#generation++;
         if (!name || /(?:package\.json|[-.]lock\.)$/i.test(name)) this.#forceResolution = true;
