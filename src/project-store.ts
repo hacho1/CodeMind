@@ -8,7 +8,8 @@ import { localStatePath } from "./state.ts";
 import { containsSecret } from "./redaction.ts";
 export { containsSecret } from "./redaction.ts";
 
-export type RecordType = "memory" | "task" | "handoff";
+export type RecordType = "memory" | "task" | "handoff" | "contract" | "contract-revision" | "contract-baseline" |
+  "contract-report" | "contract-event";
 export type RecordInfo = {
   id: string;
   projectId: string;
@@ -62,6 +63,8 @@ export class ProjectStore {
           data TEXT NOT NULL, PRIMARY KEY (kind, id)
         ) WITHOUT ROWID;
         CREATE INDEX IF NOT EXISTS records_order ON records(kind, updated_at DESC, id);
+        CREATE INDEX IF NOT EXISTS records_contract ON records(kind, json_extract(data, '$.contractId'), updated_at DESC, id)
+          WHERE kind IN ('contract-revision', 'contract-baseline', 'contract-report', 'contract-event');
       `);
       this.transaction(() => {
         this.#db.prepare("INSERT OR IGNORE INTO metadata VALUES ('project', ?)").run(this.projectId);
@@ -95,6 +98,26 @@ export class ProjectStore {
     const row = this.#db.prepare("SELECT data FROM records WHERE kind = ? AND id = ?").get(kind, id);
     if (!row) throw new Error("The record was not found in this project.");
     return JSON.parse(String(row.data)) as Stored<T>;
+  }
+
+  forContract<T>(kind: "contract-revision" | "contract-baseline" | "contract-report" | "contract-event", contractId: string,
+    { offset = 0, limit = 20 } = {}) {
+    const where = " WHERE kind IN ('contract-revision', 'contract-baseline', 'contract-report', 'contract-event') AND kind = ? AND json_extract(data, '$.contractId') = ?";
+    const total = Number(this.#db.prepare("SELECT count(*) AS count FROM records" + where).get(kind, contractId)?.count ?? 0);
+    const values = this.#db.prepare("SELECT data FROM records" + where + " ORDER BY updated_at DESC, id LIMIT ? OFFSET ?")
+      .all(kind, contractId, limit, offset);
+    return { total, offset, limit, nextOffset: offset + values.length < total ? offset + values.length : null,
+      items: values.map(({ data }) => JSON.parse(String(data)) as Stored<T>) };
+  }
+
+  contracts<T>(taskId: string, active: boolean, offset: number, limit: number) {
+    const where = " WHERE kind = 'contract' AND (? = '' OR json_extract(data, '$.taskId') = ?) AND " +
+      "(? = 0 OR json_extract(data, '$.status') IN ('approved', 'active', 'pending-verification', 'revision-requested'))";
+    const args = [taskId, taskId, Number(active)];
+    const total = Number(this.#db.prepare("SELECT count(*) AS count FROM records" + where).get(...args)?.count ?? 0);
+    const items = this.#db.prepare("SELECT data FROM records" + where + " ORDER BY updated_at DESC, id LIMIT ? OFFSET ?")
+      .all(...args, limit, offset).map(({ data }) => JSON.parse(String(data)) as Stored<T>);
+    return { total, offset, limit, nextOffset: offset + items.length < total ? offset + items.length : null, items };
   }
 
   list<T>(kind: RecordType, { query = "", filter = "", offset = 0, limit = 20 } = {}) {

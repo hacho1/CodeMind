@@ -159,10 +159,11 @@ test("MCP profiles expose independent write permissions and separate same-provid
     const donor = await open("--profile=collaboration", "--allow-writes");
     const receive = await open("--profile=collaboration", "--allow-writes");
     const names = async (client) => (await client.listTools()).tools.map(({ name }) => name);
-    assert.equal((await names(full)).length, 29);
-    assert((await names(essential)).includes("analyze_change_impact") && !(await names(essential)).includes("start_task"));
-    assert((await names(reader)).includes("get_handoff_context") && !(await names(reader)).includes("start_task"));
-    assert((await names(donor)).includes("start_task"));
+    const [fullNames, essentialNames, readerNames, writerNames] = await Promise.all([full, essential, reader, donor].map(names));
+    assert.deepEqual([fullNames.length, essentialNames.length, readerNames.length, writerNames.length], [32, 15, 15, 22]);
+    assert(essentialNames.includes("analyze_change_impact") && essentialNames.includes("get_active_contract") && !essentialNames.includes("start_task"));
+    assert(readerNames.includes("get_handoff_context") && readerNames.includes("check_contract_scope") && !readerNames.includes("start_task"));
+    assert(writerNames.includes("start_task") && writerNames.includes("record_contract_statement"));
     const start = await call(donor, "start_task", { title: "Migrate ticks", request: "Update callers", goal: "Preserve behavior", owner: "codex" });
     const update = await call(donor, "record_task_progress", { id: start.structuredContent.id,
       revision: start.structuredContent.revision, status: "in_progress" });

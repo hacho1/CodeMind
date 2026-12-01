@@ -257,7 +257,7 @@ export async function probeRegistration(root: string, serverEntry: string, agent
   if (JSON.stringify(entry.data) !== JSON.stringify(expected)) {
     throw new Error("The entry belongs to a different installation. Preview an update before testing it.");
   }
-  const client = new Client({ name: "codemind-desktop-probe", version: "0.5.0" });
+  const client = new Client({ name: "codemind-desktop-probe", version: "0.6.0" });
   const transport = new StdioClientTransport({ command: expected.command, args: expected.args, cwd: root, stderr: "ignore" });
   const running = AbortSignal.any([signal, AbortSignal.timeout(45_000)]);
   const onAbort = () => { void transport.close().catch(() => {}); };

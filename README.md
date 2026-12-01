@@ -1,10 +1,11 @@
 # CodeMind
 
-**Understand. Connect. Verify.** · [한국어](README.ko.md)
+**AI writes. AI reviews. Evidence decides. You approve.** · [한국어](README.ko.md)
 
-CodeMind is a Windows desktop workspace for understanding what a code change touches, checking it against project rules, and handing work to another coding session. It analyzes TypeScript and experimentally supports JavaScript when the project has a compatible compiler configuration.
+CodeMind is a Windows desktop workspace for defining what a coding agent may change, checking the edits against evidence, and handing work to another coding session. It analyzes TypeScript and experimentally supports JavaScript when the project has a compatible compiler configuration.
 
 - Explore compiler-resolved file and symbol relationships in **Code Map**. Use **Impact Analysis** to review prioritized changes before editing.
+- Define allowed paths, protected code, and acceptance criteria in **Change Contract**. Approve a baseline, review observed edits and verification results, and record your final decision. [Change Contract guide](docs/CHANGE_CONTRACT.md)
 - Capture a baseline and compare diagnostics and user-defined architecture rules. Run listed Node tests after explicit approval.
 - Register CodeMind in **Agent Hub** using a project-scoped MCP profile. Keep rules, decisions, tasks, and handoffs with the project.
 
@@ -12,13 +13,13 @@ CodeMind is a Windows desktop workspace for understanding what a code change tou
 
 The Windows x64 package targets Windows 10/11. The release build has been exercised on Windows 11. It includes Node.js for analysis and MCP. Git enables branch, diff, and commit context. Static analysis and the bundled demo work without Git.
 
-Run `CodeMind-0.5.0-Setup-x64.exe` from a trusted copy of the prepared distribution. Launch **CodeMind** from Start and choose **Open Project** or **Try Demo**. The installer and portable archive have SHA-256 checksums. GitHub Release publication is pending. [Installation](docs/INSTALLATION.md) · [Quick start](docs/QUICKSTART.md)
+Run `CodeMind-0.6.0-Setup-x64.exe` from the prepared distribution. Launch **CodeMind** from Start and choose **Open Project** or **Try Demo**. The installer and portable archive have SHA-256 checksums. GitHub Release publication is pending. [Installation](docs/INSTALLATION.md) · [Quick start](docs/QUICKSTART.md)
 
-![CodeMind 0.5 desktop app showing the analyzed inventory demo in Code Map](docs/images/codemind-0.5.png)
+![CodeMind 0.6 Desktop showing validation findings from the Inventory contract demo](docs/images/codemind-0.6-contract.png)
 
 In a trusted project, choose **Agent Hub**, select your agent, review the registration, and run **Verify local MCP**. Open a new session in the agent to check provider-side tool use. Connected agents can send the data they receive to their providers. [MCP connection guide](docs/MCP_SETUP.md)
 
-On the 0.4.1 synthetic 72-file task, the analyzer found all 19 required files. Of the 21 priority candidates, 19 were required. The holdout priority list had four correct candidates out of six. Earlier Codex comparisons did not observe a reduction in missed edits. Large public repositories can need a reduced analysis scope. [Measurements](docs/0.4.1_VALIDATION.md) · [0.5 validation](docs/0.5_VALIDATION.md) · [Known limitations](docs/KNOWN_LIMITATIONS.md)
+On the 0.4.1 synthetic 72-file task, the analyzer found all 19 required files. Of its 21 priority candidates, 19 were required. The holdout priority list had four correct candidates out of six. Earlier Codex comparisons observed the same number of missed edits. In 0.6, the 20 defined contract scenarios matched their expected outcomes, and one independent Codex run used the contract tools and edited only an authorized UI file. [0.6 validation](docs/0.6_VALIDATION.md) · [0.4.1 measurements](docs/0.4.1_VALIDATION.md) · [0.5 validation](docs/0.5_VALIDATION.md) · [Known limitations](docs/KNOWN_LIMITATIONS.md)
 
 The repository currently has no separate first-party license. Bundled components carry their own licenses. [Third-party notices](THIRD_PARTY_NOTICES)
 
@@ -41,6 +42,7 @@ npm.cmd start -- D:/CodeMind --test test/codemind.test.mjs --test test/phase2.te
 - **Impact Analysis**에서 심볼과 변경 유형을 선택한 뒤 우선 검토와 전체 후보를 전환하고 근거 위치를 확인한다.
 - **Live Changes**에서 감지된 파일과 브랜치 변화, 변경 전후 Diff, 심볼 및 관계 변화를 본다.
 - **Change Guardian**에서 수정 전 기준점을 저장하고, 이후 새 진단과 기존 진단을 비교한다. 테스트는 화면에 표시된 검증 범위를 승인한 경우에 실행한다.
+- **Change Contract**에서 허용 경계와 보호 대상을 승인하고 기준점 이후의 실제 변경, 조건별 근거, 사용자 판단을 확인한다.
 - **Architecture Guardian**에서 루트 `codemind.rules.json`을 실제 의존 관계와 대조한다. 기준점과 비교해 새로 생긴 위반, 기존 위반, 해결된 위반을 확인한다. [규칙 예제와 스키마](docs/ARCHITECTURE_RULES.md)
 - **Change Inspector**에서 공개 선언, 참조 관계, 순환, 규칙 위반, Guardian의 확인 범위를 살펴본다.
 - **Performance**에서 컴파일러 설정, 분석에서 제외된 소스, 마지막 갱신 시간, 저장 인덱스의 크기를 확인한다. 헤더에서 분석을 일시 중지하고 재개할 수 있다.

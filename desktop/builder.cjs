@@ -9,7 +9,7 @@ module.exports = {
   electronVersion: "45.5.0",
   electronDist: dirname(require("electron")),
   asar: false,
-  directories: { output: "release" },
+  directories: { output: join("release", version) },
   files: ["desktop/main.cjs", "desktop/preload.cjs", "desktop/projects.cjs", "desktop/demo/**",
     "desktop/index.html", "desktop/shell.css", "desktop/renderer.js", "desktop/strings.js",
     "dist/**", "web/**", "schemas/**", "package.json", "THIRD_PARTY_NOTICES",

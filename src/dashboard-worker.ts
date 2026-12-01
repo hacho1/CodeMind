@@ -18,10 +18,15 @@ import { analysisScopeSchema, excludedByScope } from "./analysis-scope.ts";
 import { compilerCompatibility } from "./compiler-compatibility.ts";
 import { previewRules, readRuleDraft, saveRules } from "./rule-editor.ts";
 import { seedDemo } from "./demo.ts";
+import { Contracts } from "./contracts.ts";
+import { contractDecision, contractDetail, contractReview, contractSpec, contractVersion } from "./contract-schema.ts";
+import { contractDemo, demoSteps } from "./contract-demo.ts";
 
 if (!parentPort) throw new Error("CodeMind dashboard needs an analysis worker.");
 const channel = parentPort;
-const { root, tests, cancellation, scope, demo } = workerData as { root: string; tests: string[]; cancellation: Int32Array; scope?: unknown; demo?: boolean };
+const { root, tests, cancellation, scope, demo, desktop } = workerData as {
+  root: string; tests: string[]; cancellation: Int32Array; scope?: unknown; demo?: boolean; desktop?: boolean;
+};
 const serverEntry = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./server.ts" : "./server.js", import.meta.url));
 const workspace = new Workspace(root, (status) => channel.postMessage({ status }), {
   scope: analysisScopeSchema.parse(scope ?? {}), cancelled: () => Atomics.load(cancellation, 0) !== 0,
@@ -72,6 +77,7 @@ const operation = z.discriminatedUnion("name", [
 
 const localUser = { channel: "dashboard", label: "local-user" } as const;
 const collaboration = new Collaboration(workspace);
+const contracts = new Contracts(workspace, () => collaboration.store, approved);
 if (demo && workspace.current) {
   try { seedDemo(workspace.root, collaboration); }
   catch (error) { storedError = String(error); }
@@ -95,6 +101,38 @@ const collaborationOperation = z.discriminatedUnion("name", [
   z.object({ name: z.literal("collab_setup_apply"), input: bridgeApply }),
   z.object({ name: z.literal("collab_setup_probe"), input: z.object({ agent: bridgeAgent }).strict() }),
 ]);
+
+const contractOperation = z.discriminatedUnion("name", [
+  z.strictObject({ name: z.literal("contract_list"), taskId: z.uuid().optional(),
+    offset: z.number().int().min(0).max(10_000).optional(), limit: z.number().int().min(1).max(30).optional() }),
+  z.strictObject({ name: z.literal("contract_detail"), input: contractDetail }),
+  z.strictObject({ name: z.literal("contract_preview"), spec: contractSpec }),
+  z.strictObject({ name: z.literal("contract_save"), spec: contractSpec, from: contractVersion.optional() }),
+  z.strictObject({ name: z.literal("contract_approve"), input: contractVersion, fingerprint: z.string().regex(/^[a-f0-9]{64}$/) }),
+  z.strictObject({ name: z.literal("contract_decision"), input: contractDecision }),
+  z.strictObject({ name: z.literal("contract_validate"), input: contractVersion, runTests: z.boolean() }),
+  z.strictObject({ name: z.literal("contract_review"), input: contractReview }),
+  z.strictObject({ name: z.literal("contract_demo"), step: z.enum(demoSteps) }),
+]);
+
+function handleContract(value: unknown) {
+  const action = contractOperation.parse(value);
+  if (action.name === "contract_list") return { ...contracts.list(action), desktop: Boolean(desktop), demo: Boolean(demo), approved };
+  if (action.name === "contract_detail") return contracts.detail(action.input);
+  if (!desktop) throw new Error("Use the CodeMind desktop app to approve, run, or edit contracts.");
+  switch (action.name) {
+    case "contract_preview": return contracts.preview(action.spec);
+    case "contract_save": return contracts.save(action.spec, action.from);
+    case "contract_approve": return contracts.approve(action.input, action.fingerprint);
+    case "contract_decision": return contracts.decision(action.input);
+    case "contract_validate": return contracts.validate(action.input, action.runTests, closing.signal);
+    case "contract_review": return contracts.review(action.input);
+    case "contract_demo": {
+      if (!demo) throw new Error("Open the CodeMind-managed Inventory demo first.");
+      return contractDemo(workspace.root, action.step);
+    }
+  }
+}
 
 async function handleCollaboration(value: unknown) {
   const action = collaborationOperation.parse(value);
@@ -128,6 +166,7 @@ function collaborationVersion() {
 }
 
 async function dispatch(value: unknown) {
+  if (value && typeof value === "object" && "name" in value && typeof value.name === "string" && value.name.startsWith("contract_")) return handleContract(value);
   if (value && typeof value === "object" && "name" in value && typeof value.name === "string" && value.name.startsWith("collab_")) return handleCollaboration(value);
   const request = operation.parse(value);
   const index = workspace.current;

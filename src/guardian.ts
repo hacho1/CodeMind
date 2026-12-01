@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import ts from "typescript";
@@ -64,7 +65,7 @@ export function relatedTests(index: IndexState, files: string[], approved: strin
 
 const diagnosticKey = (entry: Diagnostic) => JSON.stringify([entry.location?.file, entry.code, entry.category, entry.message]);
 
-function compareDiagnostics(before: Diagnostic[], after: Diagnostic[]) {
+export function compareDiagnostics(before: Diagnostic[], after: Diagnostic[]) {
   const previous = new Map<string, Diagnostic[]>();
   for (const diagnostic of before) {
     const key = diagnosticKey(diagnostic);
@@ -84,16 +85,25 @@ function compareDiagnostics(before: Diagnostic[], after: Diagnostic[]) {
   return { introduced, existing, resolved: [...previous.values()].flat() };
 }
 
-async function runApprovedTests(root: string, files: string[], signal?: AbortSignal): Promise<TestRun> {
+export async function runApprovedTests(root: string, files: string[], signal?: AbortSignal,
+  contractHashes?: Record<string, string>): Promise<TestRun> {
   const paths = files.map((file) => {
     const path = resolveProjectFile(root, file);
     if (!path) throw new Error("Approved test file disappeared: " + file);
     return path;
   });
-  const fingerprints = Object.fromEntries(paths.map((path, index) => [files[index], contentHash(readFileSync(path, "utf8"))]));
+  const fingerprints = Object.fromEntries(paths.map((path, index) => {
+    const bytes = readFileSync(path);
+    if (contractHashes && contractHashes[files[index]] !== createHash("sha256").update(bytes).digest("hex")) {
+      throw new Error("An approved test changed before execution.");
+    }
+    return [files[index], contentHash(bytes.toString("utf8"))];
+  }));
   const command = [process.execPath, "--test", ...files];
   const timeoutMs = 90_000;
-  const env = { ...process.env };
+  const env = contractHashes ? Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+    /^(?:path|systemroot|systemdrive|windir|userprofile|localappdata|appdata|home|temp|tmp|pathext|programfiles(?:\(x86\))?|comspec)$/i.test(key)))
+    : { ...process.env };
   delete env.NODE_TEST_CONTEXT;
   return new Promise((resolve) => {
     const child = spawn(process.execPath, ["--test", ...paths], {

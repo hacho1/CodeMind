@@ -10,14 +10,14 @@
 
 설치본의 등록은 절대 경로를 사용합니다. 다른 프로젝트를 열거나 CodeMind를 닫아도 등록 대상은 유지됩니다. 앱이나 프로젝트를 이동했거나 분석 범위를 변경했다면 **Preview update**로 해당 항목만 갱신하고 새 세션을 시작하세요. [Codex CLI](https://developers.openai.com/codex/cli) · [Claude Code MCP](https://code.claude.com/docs/en/mcp) · [Antigravity MCP](https://antigravity.google/docs/mcp)
 
-## 0.4.1 도구 프로필
+## 도구 프로필
 
 기존 실행 인자는 Full 조회 전용으로 이어진다. 새 설정은 MCP 서버 명령의 프로젝트 경로 뒤에 플래그를 붙인다. Agent Hub에서 이 대시보드가 등록한 항목을 선택해 변경 내용을 미리본 후 적용할 수 있다. 수동 등록은 해당 프로젝트 설정의 `args`를 편집한다. 새 프로필을 사용하려면 MCP를 다시 연결하거나 새 에이전트 세션을 시작한다.
 
 | 프로필 | 조회 범위 | 쓰기 설정 |
 | --- | --- | --- |
-| `--profile=essential` | 인덱스 상태, 심볼, 의존 경로, 영향 순위, 컨텍스트, 규칙, 진단과 테스트 근거 | 조회 전용 |
-| `--profile=collaboration` | 상태, 프로젝트 기억과 규칙, 활성 작업, 인수인계, Git 변경, 충돌, 컨텍스트 및 검증 리포트 | `--allow-writes`를 추가하면 결정·작업·인수인계 기록 활성화 |
+| `--profile=essential` | 인덱스, 심볼, 영향 순위, 컨텍스트, 검증 근거 및 계약 조회 | 조회 전용 |
+| `--profile=collaboration` | 작업, 기억, 규칙, 인수인계, Git 변경, 검증 리포트와 계약 범위 확인 | `--allow-writes`로 결정·작업·인수인계 및 계약 진술 기록 활성화 |
 | `--profile=full` | 기존 도구 전체 | `--allow-writes`를 추가하면 기록 활성화 |
 
 `get_index_status.freshness`는 `Fresh`, `Updating`, `Stale`, `Unavailable` 중 하나를 반환한다. `verifiedAt`은 현재 결과를 검증한 시각이다. 분석 설정을 복구한 뒤 조회를 다시 시도하면 새 분석이 실행된다.
@@ -27,6 +27,17 @@
 `get_relevant_context.level`에는 `summary`, `evidence`, `source`를 지정할 수 있다. 요약은 파일·심볼·관계를, 근거는 위치·경로·서명·관련 규칙을, 코드는 범위 내 코드·테스트·Git 변경 발췌를 반환한다. Essential에서는 명시한 옵션이 없으면 요약을 반환한다. 그 외 설정은 이전 형식도 계속 사용할 수 있다. 후속 요청은 같은 입력을 사용해 수준만 높인다. 동일 패킷을 이미 받은 호출자는 `knownPacket`으로 동일 응답의 항목을 생략할 수 있다. 변경 후에는 새 패킷이 반환된다.
 
 같은 제품의 독립 세션에 작업을 넘길 때 기록 권한을 켜고 `create_handoff`에 `sameAgent: true`를 보낸다. 수신자는 새 MCP 연결에서 `get_handoff_context`를 읽은 뒤 패킷 리비전으로 `accept_handoff`를 호출한다. Claude Code에서 로그인이 필요한 경우 사용자가 공식 CLI에서 로그인하고, 대상 프로젝트 서버를 승인한 뒤 `/mcp`를 확인한다. [Claude Code MCP 안내](https://code.claude.com/docs/en/mcp)
+
+## 변경 계약 도구
+
+| 도구 | 프로필 | 동작 |
+| --- | --- | --- |
+| `get_active_contract` | 전체 | 승인된 현재 작업의 목표, 허용 경계, 보호 대상 및 조건 ID를 조회한다. `taskId`로 연결 작업을 선택할 수 있다. |
+| `get_contract_details` | 전체 | `id`와 현재 `revision`을 지정해 `summary`, `requirements`, `validation`, `evidence`를 읽는다. 근거 조회는 페이지를 지원한다. |
+| `check_contract_scope` | Collaboration, Full | 승인 기준으로 후보 경로를 미리 대조한다. 심볼 단위 권한은 실제 변경 비교가 필요할 수 있다. |
+| `record_contract_statement` | 쓰기를 허용한 Collaboration, Full | 미검증 주장, 계약 수정 제안이나 검증 요청을 기록한다. |
+
+기본 조회 전용으로 Essential 15개, Collaboration 15개, Full 32개를 노출한다. 쓰기를 허용하면 Collaboration은 22개, Full은 39개다. 에이전트는 현재 계약 번호로 조회하고 실제 성공 근거와 `fresh` 값을 확인한다. 계약 승인, 테스트 실행 및 결과 수용은 Desktop에서 사용자가 수행한다. [계약 사용법](CHANGE_CONTRACT.md) · [근거 모델](EVIDENCE_MODEL.md)
 
 ## Agent Hub에서 연결
 
@@ -40,7 +51,7 @@
 
 CodeMind는 세 제품에서 제공하는 로컬 STDIO 형식을 사용한다. 제품의 사용자 범위 설정은 이 화면에서 변경하지 않는다. 설치 감지는 PATH 및 알려진 실행 파일 위치를 확인한다. 서버에 실제로 도달한 호출이 성공하면 마지막 성공 시간을 표시한다. 활성 연결 표시는 해당 프로세스의 성공한 호출을 근거로 한다. 공개 모델 에이전트로 확인한 범위는 [0.3 검증 결과](0.3_VALIDATION.md)에 있다.
 
-기본 MCP 세션의 도구 29개는 조회 전용이다. 기록 기능을 사용할 세션에 `--allow-writes`를 추가하면 SQLite 결정·작업·인수인계용 도구 6개가 열린다. 설정 미리보기에서 같은 옵션을 선택할 수 있다. 표에 표시되는 제품은 클라이언트가 선언한 이름을 근거로 한다.
+프로필을 생략한 MCP 세션은 Full 조회 전용이다. 설정 미리보기에서 기록 권한을 선택할 수 있다. 표에 표시되는 제품은 클라이언트가 선언한 이름을 근거로 한다.
 
 ## Codex에서 연결
 

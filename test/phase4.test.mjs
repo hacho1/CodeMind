@@ -214,7 +214,7 @@ test("new MCP tools return current evidence, existing reads remain, and context 
     return result.structuredContent;
   };
   const tools = (await client.listTools()).tools;
-  assert.equal(tools.length, 29);
+  assert.equal(tools.length, 32);
   assert.ok(tools.every(({ annotations, outputSchema }) => annotations.readOnlyHint && outputSchema.type === "object"));
   assert.equal((await call("get_project_structure")).configs.total, 1);
   assert.equal((await call("get_workspace_packages")).packages.total, 1);

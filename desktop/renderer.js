@@ -232,7 +232,7 @@ function renderWorkspace() {
     const params = new URLSearchParams({ lang: state.preferences.language, theme: state.preferences.theme, embed: "1" });
     canvas.src = url + "/?" + params;
     canvas.title = "CodeMind workspace";
-    canvas.setAttribute("sandbox", "allow-scripts allow-same-origin allow-popups");
+    canvas.setAttribute("sandbox", "allow-scripts allow-same-origin allow-popups allow-downloads");
     screen.replaceChildren(bar, ...(project.demo ? [demoGuide()] : []), canvas);
   } else {
     screen.replaceChildren(bar, group("div", "landing narrow", node("h1", project.demo ? t("Inventory demo") : project.name),

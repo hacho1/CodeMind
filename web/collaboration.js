@@ -1,6 +1,6 @@
 import { language, t } from "/i18n.js";
 
-export function collaborationViews({ request, render, refresh, navigate, state, element, group, card, button, list, disclosure, time }) {
+export function collaborationViews({ request, render, refresh, navigate, state, element, group, card, button, list, disclosure, time, openContract }) {
   const draft = { memoryQuery: "", memoryKind: "", memoryEdit: null, task: "", taskFilter: "", handoff: "", preview: null,
     agent: "codex", probe: {}, setup: null, contextInput: null, context: null };
   const status = {
@@ -182,6 +182,7 @@ export function collaborationViews({ request, render, refresh, navigate, state, 
         disclosure(t("완료 ") + task.completed.length + t(" · 남음 ") + task.remaining.length,
           readList(task.completed), readList(task.remaining)),
         group("div", "row",
+          button(language === "ko" ? "작업의 변경 계약" : "Task contracts", () => openContract(task.id)),
           button(t("Code Map에서 대상 보기"), () => { state.taskOverlay = task.id; state.node = task.files[0] ? "file:" + task.files[0] : undefined; state.mode = "files"; state.query = ""; state.folder = ""; navigate("map"); }),
           button(t("컨텍스트 보기"), () => {
             draft.contextInput = { taskId: task.id, maxBytes: 8500 };
@@ -263,7 +264,8 @@ export function collaborationViews({ request, render, refresh, navigate, state, 
           await refresh(true);
         }, "primary"),
         packet.status === "accepted" && element("p", "success", t("수락 기록 ") + packet.acceptedBy.label + " · " + time(packet.acceptedAt)),
-        button(t("Task Center에서 열기"), () => { draft.task = packet.taskId; navigate("tasks"); })));
+        group("div", "row", button(t("Task Center에서 열기"), () => { draft.task = packet.taskId; navigate("tasks"); }),
+          button(language === "ko" ? "작업의 변경 계약" : "Task contracts", () => openContract(packet.taskId)))));
   }
 
   async function context() {

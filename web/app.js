@@ -1,6 +1,7 @@
 import { collaborationViews } from "/collaboration.js";
 import { analysisViews } from "/analysis.js";
 import { language, t } from "/i18n.js";
+import { contractViews } from "/contracts.js";
 
 const outlet = document.querySelector("#view");
 const notice = document.querySelector("#notice");
@@ -57,6 +58,8 @@ const titles = {
   impact: ["Impact Analysis", t("변경할 심볼을 선택하고 직접 참조와 간접 영향 경로를 확인합니다.")],
   live: ["Live Changes", t("외부 편집 이후 감지한 파일, 심볼, 관계의 변경 기록입니다.")],
   verify: ["Change Guardian", t("기준점과 비교해 새 오류와 검토가 필요한 코드를 확인합니다.")],
+  contracts: language === "ko" ? ["변경 계약", "수정 허용 범위와 보호 조건을 정하고 실제 검증 근거를 검토합니다."] :
+    ["Change Contract", "Define what may change and review the evidence before accepting results."],
   architecture: ["Architecture Guardian", t("프로젝트의 규칙과 실제 의존 관계를 대조합니다.")],
   risks: ["Change Inspector", t("공개 API, 코드 관계와 검증 근거의 변화를 확인합니다.")],
   performance: ["Performance", t("실측 분석 시간과 캐시·컴파일러 구성의 상태를 확인합니다.")],
@@ -207,7 +210,9 @@ function inspector(details) {
   editor.href = "vscode://file/" + path + ":" + (state.highlightLine ?? item.line) + ":" + item.column;
   return group("aside", "panel inspector",
     group("header", "stack", group("div", "split", element("h2", "", item.name), element("span", "chip", item.kind)),
-      element("span", "path", item.file + ":" + item.line + ":" + item.column), group("div", "row", impact, editor)),
+      element("span", "path", item.file + ":" + item.line + ":" + item.column), group("div", "row", impact, editor,
+        document.documentElement.dataset.embedded === "true" && button(language === "ko" ? "계약 대상에 추가" : "Add to contract",
+          () => contractUI.addTarget(item.kind === "File" ? { kind: "file", value: item.file } : { kind: "symbol", value: item.id })))),
     group("div", "stack pad", group("div", "split", element("h3", "", t("소스 미리보기")), group("div", "row", previous, next)),
       sourceLines(preview.lines, preview.startLine, state.highlightLine ?? item.line, state.highlightLine ?? item.line, "active"),
       disclosure(t("의존 관계 ") + details.outgoing.total, traces(details.outgoing.items, true)),
@@ -452,7 +457,9 @@ async function impact() {
         return group("div", "trace-card", element("strong", "path", file),
           element("span", "small muted", evidence.map(({ reason }) => labels[reason]).join(" · ")),
           path.length && element("span", "small path", path.map(({ file, line, imports }) => file + ":" + line + " → " + imports).join(" · ")),
-          position && button(t("근거 코드 보기"), () => openLocation(file, position.line)));
+          group("div", "row", position && button(t("근거 코드 보기"), () => openLocation(file, position.line)),
+            !stale && document.documentElement.dataset.embedded === "true" && button(language === "ko" ? "계약 후보로 검토" : "Consider in contract",
+              () => contractUI.addTarget({ kind: "file", value: file }))));
       });
       const next = result.offset + result.limit;
       const pager = state.impactView === "candidates" && group("div", "row",
@@ -582,7 +589,8 @@ function agents() {
       element("pre", "output", "codex mcp add codemind -- node " + [serverEntry, root].map((path) => JSON.stringify(path.replaceAll("\\", "/"))).join(" "))));
 }
 
-const shared = collaborationViews({ request, render, refresh, navigate: nav, state, element, group, card, button, list, disclosure, time });
+const contractUI = contractViews({ request, render, navigate: nav, state, element, group, card, button, list, disclosure, openLocation });
+const shared = collaborationViews({ request, render, refresh, navigate: nav, state, element, group, card, button, list, disclosure, time, openContract: contractUI.forTask });
 const analysis = analysisViews({ request, render, state, element, group, card, button, list, disclosure, openLocation });
 
 async function render() {
@@ -594,7 +602,7 @@ async function render() {
   try {
     if (state.progress) paintStatus(state.progress);
     if (!state.data?.overview) { outlet.replaceChildren(head, element("p", "empty", t("분석 결과를 기다리고 있습니다."))); return; }
-    const views = { overview, map: codeMap, impact, live, verify: guardian, ...analysis, ...shared, agents: () => shared.agents(agents()) };
+    const views = { overview, map: codeMap, impact, live, verify: guardian, contracts: contractUI.changeContract, ...analysis, ...shared, agents: () => shared.agents(agents()) };
     const content = await views[state.view]();
     if (id === renderId) outlet.replaceChildren(head, content);
   } catch (error) {

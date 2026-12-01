@@ -1,6 +1,6 @@
 {
   "name": "codemind-mvp",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "main": "desktop/main.cjs",
@@ -11,7 +11,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-concurrency=1 test/codemind.test.mjs test/phase2.test.mjs test/phase3.test.mjs test/phase4.test.mjs test/phase041.test.mjs",
+    "test": "node --test --test-concurrency=1 test/codemind.test.mjs test/phase2.test.mjs test/phase3.test.mjs test/phase4.test.mjs test/phase041.test.mjs test/contracts.test.mjs",
     "bench": "node bench/run.mjs",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/dashboard.js",

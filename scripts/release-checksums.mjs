@@ -4,8 +4,8 @@ import { readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
-const folder = fileURLToPath(new URL("../release/", import.meta.url));
 const packageVersion = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")).version;
+const folder = join(fileURLToPath(new URL("../release/", import.meta.url)), packageVersion);
 const expected = ["CodeMind-" + packageVersion + "-Setup-x64.exe", "CodeMind-" + packageVersion + "-Portable-x64.zip"];
 const present = await readdir(folder);
 const artifacts = [];

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0
+
+- Added desktop Change Contract drafts, revision approval and activation, requirements, and recorded user decisions.
+- Verify project-relative scope and protected content with baseline file hashes and compiler declarations. Reuse Guardian, TypeScript diagnostics, and explicitly approved Node tests.
+- Retain requirement-linked observations, unverified agent statements, manual decisions, and history with source freshness and coverage information.
+- Added contract overview, evidence and scope tools to the existing MCP profiles, plus opt-in statement recording for collaboration.
+- Linked contracts to existing tasks and handoffs. Added scripted Inventory scenarios and reviewable Markdown and JSON export.
+- Build Windows artifacts into version-specific folders. Existing workspace data uses an additive SQLite index migration.
+
+[Change Contract](docs/CHANGE_CONTRACT.md) · [0.6 validation](docs/0.6_VALIDATION.md)
+
 ## 0.5.0
 
 - Added a Windows x64 desktop app, per-user NSIS installer and portable archive. The distribution includes its own Node runtime.

@@ -169,7 +169,7 @@ test("desktop opens isolated workspaces, verifies MCP and exercises the bundled 
     await press(view().getByText("Configuration and registration", { exact: true }));
     await press(view().getByRole("button", { name: "Verify local MCP", exact: true }));
     await view().getByText("Local MCP verified", { exact: true }).waitFor({ timeout: 55_000 });
-    await view().getByText(/^13 tools · /).waitFor();
+    await view().getByText(/^15 tools · /).waitFor();
     assert.equal(await view().getByText("Agent tool call observed", { exact: true }).count(), 0);
     await press(window.getByRole("button", { name: "Home", exact: true }));
     const row = window.locator(".project-row").filter({ hasText: "워크스페이스 one" });
@@ -225,6 +225,68 @@ test("desktop opens isolated workspaces, verifies MCP and exercises the bundled 
     await press(view().getByRole("button", { name: "Copy handoff ID", exact: true }));
     const pasted = await view().locator("body").getAttribute("data-copied");
     assert.match(pasted, /^[0-9a-f-]{36}$/);
+    await press(window.getByText("Demo guide", { exact: true }));
+    await navigate("Change Contract");
+    await frameHeading("Change Contract").waitFor();
+    const contractButton = (name) => press(view().getByRole("button", { name, exact: true }));
+    await contractButton("Prepare contract demo");
+    await frameHeading("New change contract").waitFor();
+    await contractButton("Preview contract");
+    await contractButton("Save draft");
+    await frameHeading("Refine the inventory display").waitFor();
+    await contractButton("Preview approval");
+    await contractButton("Approve baseline");
+    await contractButton("Activate contract");
+    await contractButton("Apply allowed UI change");
+    await contractButton("Approve and run contract tests");
+    await view().getByText("Approved tests passed.", { exact: true }).waitFor({ timeout: 35_000 });
+    await view().getByText("Manual review required", { exact: true }).waitFor();
+    await contractButton("Apply out-of-scope change");
+    await contractButton("Validate contract");
+    await view().getByText("1 change(s) outside the authorized scope.", { exact: true }).waitFor();
+    await contractButton("Change protected pricing");
+    await contractButton("Approve and run contract tests");
+    await view().getByText("Protected content changed.", { exact: true }).waitFor();
+    await view().getByText("Approved tests returned a non-zero exit code.", { exact: true }).waitFor();
+    await view().locator("#contract-validation-results").evaluate((element) => element.scrollIntoView({ block: "start" }));
+    await save("contract-violation");
+    const protection = view().locator(".contract-finding").filter({ hasText: "Protected content changed." });
+    await press(protection.getByRole("button", { name: "Review evidence", exact: true }));
+    await view().locator("#contract-evidence").getByText("src/service/value.ts", { exact: true }).first().waitFor();
+    await contractButton("Introduce architecture violation");
+    await contractButton("Validate contract");
+    await view().getByText("1 new architecture violation(s).", { exact: true }).waitFor();
+    await contractButton("Repair demo changes");
+    await contractButton("Approve and run contract tests");
+    await view().getByText("No new violation under the approved architecture policy.", { exact: true }).waitFor();
+    await contractButton("Preview export");
+    await frameHeading("Review export data").waitFor();
+    const readExport = async (name, extension) => {
+      const exportPath = join(fixture, "contract-export." + extension);
+      await app.evaluate(({ BrowserWindow }, target) => {
+        BrowserWindow.getAllWindows()[0].webContents.session.once("will-download", (_event, item) => item.setSavePath(target));
+      }, exportPath);
+      await contractButton(name);
+      for (let retry = 0; retry < 30; retry++) {
+        try { return await readFile(exportPath, "utf8"); }
+        catch { await delay(100); }
+      }
+      throw new Error("The contract report export was not written.");
+    };
+    const exported = JSON.parse(await readExport("Download JSON", "json"));
+    const exportedMarkdown = await readExport("Download Markdown", "md");
+    assert.equal(exported.status, "review-required");
+    assert.ok(exported.evidence.length > 0);
+    assert.match(exportedMarkdown, /^# Change Contract\n[\s\S]*## Evidence/);
+    assert.doesNotMatch(JSON.stringify(exported), /export function summary|codemind-demo-v1/);
+    const reviewDisclosure = view().getByText("Record user review", { exact: true });
+    await press(reviewDisclosure);
+    await view().getByLabel("Review note").fill("The display uses the approved label and layout.");
+    await contractButton("Mark passed");
+    await contractButton("Accept verified result");
+    await view().getByText("The user accepted the verified report.", { exact: true }).waitFor();
+    await contractButton("Show history");
+    await frameHeading("Revision and decision history").waitFor();
     await app.close();
     app = undefined;
     await assert.rejects(fetch(backendURL + "/api/status"), "Project server must exit with its desktop owner");
@@ -256,6 +318,8 @@ test("desktop opens isolated workspaces, verifies MCP and exercises the bundled 
     assert.equal(await view().getByRole("button", { name: "코드 맵", exact: true }).count(), 1);
     assert.equal((await query("architecture", { limit: 4, offset: 0 })).report.violations.total, 0);
     await save("korean-light");
+    await navigate("변경 계약");
+    await frameHeading("변경 계약").waitFor();
     const copiedDemoURL = await window.locator("iframe").getAttribute("src");
     await press(window.getByText("데모 가이드", { exact: true }));
     await press(window.getByRole("button", { name: "데모 초기화", exact: true }));

@@ -26,7 +26,7 @@ const root = resolve(directory);
 const workerFile = import.meta.url.endsWith(".ts") ? "./dashboard-worker.ts" : "./dashboard-worker.js";
 const cancellation = new Int32Array(new SharedArrayBuffer(4));
 const worker = new Worker(new URL(workerFile, import.meta.url), {
-  workerData: { root, tests, cancellation, scope, demo },
+  workerData: { root, tests, cancellation, scope, demo, desktop: Boolean(desktopToken) },
   ...(desktopToken ? { resourceLimits: { maxOldGenerationSizeMb: 3072 } } : {}),
 });
 let status: IndexStatus = { state: "indexing", revision: 0, watching: false };
@@ -82,6 +82,7 @@ const assets = new Map([
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
   ["/collaboration.js", ["collaboration.js", "text/javascript; charset=utf-8"]],
   ["/analysis.js", ["analysis.js", "text/javascript; charset=utf-8"]],
+  ["/contracts.js", ["contracts.js", "text/javascript; charset=utf-8"]],
   ["/i18n.js", ["i18n.js", "text/javascript; charset=utf-8"]],
 ].map(([path, [file, type]]) => [path, { data: readFileSync(new URL("../web/" + file, import.meta.url)), type }]));
 
@@ -99,7 +100,8 @@ async function readPayload(request: IncomingMessage) {
     chunks.push(chunk);
   }
   const action = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-  if (bytes > 16_384 && action?.name !== "rules_preview" && action?.name !== "rules_save") throw new Error("Dashboard request exceeds 16 KiB.");
+  const contract = typeof action?.name === "string" && action.name.startsWith("contract_") && bytes <= 128 * 1024;
+  if (bytes > 16_384 && !contract && action?.name !== "rules_preview" && action?.name !== "rules_save") throw new Error("Dashboard request exceeds 16 KiB.");
   return action;
 }
 

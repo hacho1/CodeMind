@@ -167,7 +167,9 @@ test("MCP processes exchange persistent task packets while readonly and mismatch
     assert.ok(tools.every(({ annotations, outputSchema }) => annotations.readOnlyHint && outputSchema.type === "object"));
     assert.equal((await call(read, "search_symbols", { query: "localFixtureOnly" })).total, 0);
     const mutations = (await sent.listTools()).tools.filter(({ annotations }) => !annotations.readOnlyHint);
-    assert.equal(mutations.length, 6);
+    assert.deepEqual(mutations.map(({ name }) => name).sort(), [
+      "accept_handoff", "create_handoff", "finish_task", "record_contract_statement", "record_project_decision", "record_task_progress", "start_task",
+    ]);
     const decision = await call(sent, "record_project_decision", { kind: "decision", title: "Use thin wrapper", body: "This is an agent proposal." });
     assert.equal(decision.source, "agent-report");
     assert.ok((await tool(sent, "record_project_decision", { kind: "rule", title: "Forbidden elevation", body: "User rule" })).isError);
