@@ -394,6 +394,7 @@ export function contractViews({ request, render, navigate, state, element, group
       navigate("contracts");
     },
     forTask(id) { taskFilter = id; taskHint = id; selected = ""; clearSelection(); navigate("contracts"); },
-    open(id) { taskFilter = ""; taskHint = ""; selected = id; clearSelection(); navigate("contracts"); },
+    newDraft() { taskFilter = undefined; taskHint = undefined; selected = ""; begin(); navigate("contracts"); },
+    open(id) { taskFilter = undefined; taskHint = undefined; selected = id; clearSelection(); navigate("contracts"); },
   };
 }

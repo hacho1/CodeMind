@@ -18,6 +18,10 @@
 
 0.8 구현과 검증에는 Codex, Codebase Memory MCP, 실제 CodeMind STDIO 도구와 기존 테스트 도구를 사용했다. 0.7 시험의 SQLite와 비교 보고서를 읽어 원래 소스 지문을 다시 확인했다. 이 재분석에서 모델 호출은 0회였다. [0.8 검증](0.8_VALIDATION.md)
 
+## 0.9 릴리스 후보
+
+Codex로 안내형 작업 흐름, 데모와 통합 검증 개선을 구현했다. Codebase Memory로 기존 모듈과 호출 경로를 확인하고 Playwright로 격리된 Electron 앱을 실행했다. 안내형 데모는 샘플로 제공한 TypeScript와 승인된 Node 테스트를 사용한다. 모델이 코드를 작성한 것으로 표시하지 않는다. STDIO 응답과 실제 모델 도구 호출은 검증 보고서에서 각각 기록한다. [0.9 검증](0.9_VALIDATION.md)
+
 ## 직접 의존성
 
 | 패키지 | 버전 | 용도 | 라이선스 |

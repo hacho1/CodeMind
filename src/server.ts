@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
@@ -31,7 +32,7 @@ if (!directory || new Set(extra).size !== extra.length || profiles.length > 1 ||
 }
 const allowWrites = extra.includes("--allow-writes");
 const workspace = new Workspace(directory, undefined, { scope: scopes[0] ? analysisScopeSchema.parse(JSON.parse(scopes[0].slice(8))) : undefined });
-const serverVersion = "0.7.0";
+const serverVersion: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 const collaboration = new Collaboration(workspace);
 const session = randomUUID();
 let client: string | undefined;

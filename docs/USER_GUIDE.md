@@ -1,5 +1,13 @@
 # CodeMind user guide
 
+## Define, Develop, Verify
+
+- **Define** opens Task Center and the contract builder. Save a task if you need a shared work record. Draft the goal, allowed edit locations, protected files or symbols, and verification criteria. Review the baseline, approve the draft, and activate the approved revision.
+- **Develop** shows running MCP sessions observed for this project and changes against the selected contract. Copy the contract instructions when the agent is ready. Use Code Map and Impact Analysis to investigate related symbols and Live Changes for source diffs.
+- **Verify** opens the selected contract in Unified Verification. Review the original request, changed paths, required checks, and actual test execution. Approve the displayed test plan before running it. Review architecture, current evidence, and optional published Arena findings. Record the final decision in Change Contract. A recorded exception keeps the evidence and technical status.
+
+The workspace uses saved contracts and verification reports when it reopens. The selector lets you choose a recent contract. If inputs change, refresh or revalidate to compare the new snapshot. A verification result covers the checks recorded for its source snapshot. [Change Contract](CHANGE_CONTRACT.md) · [Unified Verification](BLIND_SPOT_DETECTOR.md)
+
 ## Workspaces and scope
 
 Select a project directory and review the compiler settings, file types and dependencies. A workspace may contain more than one package. Open **Analysis scope** to select a compiler configuration or enter exclusions one per line. The status bar identifies partial analysis and reports actual file, symbol, relationship and memory measurements once available. Open **Performance** for details on exclusions, timing and cache reuse.
@@ -20,6 +28,8 @@ Save a Change Guardian baseline to see new, existing and resolved architecture v
 
 In Task Center, record the goal, owner, completed and remaining work, affected files, notes and verification. Open Handoff Center for the saved packet, its ID, recipient instructions, acceptance, and warnings about newer code. Acceptance and Guardian evidence are recorded separately from model completion.
 
-The bundled inventory demo uses real TypeScript and an intentional rule violation to exercise graphs, impact, and verification. It includes a handoff prepared by the demo fixture. **Reset demo** creates a new copy and keeps the previous demo as a local backup. The reset operation applies to CodeMind's managed demo directory.
+The bundled Inventory walkthrough uses actual TypeScript edits and Node tests. Start the normal or protected-edit scenario in **Guided Workflow**. The workspace also includes an architecture example and an optional Arena fixture. **Reset demo** creates a new managed copy and keeps the previous demo as a local backup. [Demo scenarios and reset](DEMO_GUIDE.md)
 
 Select English or Korean and light or dark theme in **Settings**. Code, project-provided text, compiler messages, and some technical/provider error text use their source language.
+
+[Troubleshooting and data recovery](TROUBLESHOOTING.md)

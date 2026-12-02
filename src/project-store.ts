@@ -10,7 +10,7 @@ export { containsSecret } from "./redaction.ts";
 
 type ArenaRecord = "arena-packet" | "arena-submission" | "arena-response" | "arena-decision";
 export type RecordType = "memory" | "task" | "handoff" | "contract" | "contract-revision" | "contract-baseline" |
-  "contract-report" | "contract-event" | "arena" | ArenaRecord | "verification-state" | "verification-event";
+  "contract-report" | "contract-event" | "arena" | ArenaRecord | "verification-state" | "verification-event" | "guided-demo";
 export type RecordInfo = {
   id: string;
   projectId: string;

@@ -25,6 +25,7 @@ const korean = {
   "Full configured scope": "설정 전체 범위", "Files": "파일", "Symbols": "심볼", "Relations": "관계", "RSS": "사용 메모리", "Unindexed in scope": "범위 내 미분석",
   "Close project": "프로젝트 닫기", "Back to workspace": "워크스페이스로 돌아가기", "Back to home": "시작 화면으로 돌아가기",
   "Inventory demo": "인벤토리 데모", "Seeded scenario": "준비된 시나리오", "Demo guide": "데모 가이드", "Reset demo": "데모 초기화",
+  "Start the Inventory walkthrough in Guided Workflow to follow the contract and verification steps.": "안내형 작업 흐름에서 Inventory 데모를 시작해 변경 계약과 검증 단계를 따라가세요.",
   "Reset the CodeMind demo? The previous demo copy is kept as a backup.": "CodeMind 데모를 초기화하시겠습니까? 이전 데모 사본은 백업으로 남습니다.",
   "In Code Map, find totalInventoryValue and follow calls between the UI, service, and data modules.": "Code Map에서 totalInventoryValue를 찾아 UI, 서비스, 데이터 모듈 간 호출을 확인하세요.",
   "Open Impact Analysis to see priority candidates before changing that function.": "Impact Analysis에서 함수 변경 시 우선 검토 후보를 확인하세요.",

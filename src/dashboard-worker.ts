@@ -26,6 +26,7 @@ import { arenaCreate, arenaDecision, arenaId, arenaParticipantOutcome, arenaRevi
 import { completeArenaDemo, prepareArenaDemo } from "./arena-demo.ts";
 import { arenaReport, revisionInstructions } from "./arena-report.ts";
 import { Verification, verificationDecision, verificationReport, verificationSelect } from "./verification.ts";
+import { GuidedDemo, demoAction } from "./guided-demo.ts";
 
 if (!parentPort) throw new Error("CodeMind dashboard needs an analysis worker.");
 const channel = parentPort;
@@ -85,6 +86,7 @@ const collaboration = new Collaboration(workspace);
 const contracts = new Contracts(workspace, () => collaboration.store, approved);
 const arena = new Arena(workspace, collaboration, contracts);
 const unified = new Verification(contracts, arena);
+const guidedDemo = demo && desktop ? new GuidedDemo(workspace.root, contracts, unified) : null;
 if (demo && workspace.current) {
   try { seedDemo(workspace.root, collaboration); }
   catch (error) { storedError = String(error); }
@@ -197,6 +199,19 @@ function handleVerification(value: unknown) {
   return action.name === "verification_export" ? verificationReport(snapshot, action.includeNotes) : snapshot;
 }
 
+const guidedOperation = z.discriminatedUnion("name", [
+  z.strictObject({ name: z.literal("guided_demo_status") }),
+  z.strictObject({ name: z.literal("guided_demo_action"), input: demoAction }),
+]);
+
+async function handleGuidedDemo(value: unknown) {
+  if (!guidedDemo) throw new Error("Open the CodeMind-managed Inventory demo first.");
+  const operation = guidedOperation.parse(value);
+  if (operation.name === "guided_demo_status") return guidedDemo.read();
+  await guidedDemo.advance(operation.input, closing.signal);
+  return guidedDemo.read();
+}
+
 async function handleCollaboration(value: unknown) {
   const action = collaborationOperation.parse(value);
   switch (action.name) {
@@ -229,6 +244,7 @@ function collaborationVersion() {
 }
 
 async function dispatch(value: unknown) {
+  if (value && typeof value === "object" && "name" in value && typeof value.name === "string" && value.name.startsWith("guided_demo_")) return handleGuidedDemo(value);
   if (value && typeof value === "object" && "name" in value && typeof value.name === "string" && value.name.startsWith("verification_")) return handleVerification(value);
   if (value && typeof value === "object" && "name" in value && typeof value.name === "string" && value.name.startsWith("contract_")) return handleContract(value);
   if (value && typeof value === "object" && "name" in value && typeof value.name === "string" && value.name.startsWith("arena_")) return handleArena(value);

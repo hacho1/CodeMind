@@ -4,11 +4,13 @@ import { language, t } from "/i18n.js";
 import { contractViews } from "/contracts.js";
 import { arenaViews } from "/arena.js";
 import { verificationViews } from "/verification.js";
+import { workflowView } from "/workflow.js";
 
 const outlet = document.querySelector("#view");
 const notice = document.querySelector("#notice");
+const embedded = document.documentElement.dataset.embedded === "true";
 const state = {
-  view: "map", data: null, mode: "files", node: undefined, query: "", folder: "",
+  view: embedded ? "workflow" : "map", data: null, mode: "files", node: undefined, query: "", folder: "",
   impactQuery: "", impactId: "", impact: null, impactRevision: 0, impactKind: "", impactView: "priority", impactMs: 0,
   diff: null, sourceLine: undefined, message: "",
   mapOffset: 0, mapDepth: 1, mapKind: "", mapScope: "project", progress: null,
@@ -55,6 +57,8 @@ const fileName = (path) => path.slice(0, path.lastIndexOf("/")) || ".";
 const clock = new Intl.DateTimeFormat(language, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const time = (value) => value ? clock.format(new Date(value)) : "—";
 const titles = {
+  workflow: language === "ko" ? ["안내형 작업 흐름", "작업 범위를 승인하고 실제 변경과 검증 근거를 확인하세요."] :
+    ["Guided Workflow", "Approve what can change, then review the actual edits and verification evidence."],
   overview: ["Overview", t("프로젝트 분석 상태, 의존성, 최근 변경을 확인합니다.")],
   map: ["Code Map", t("컴파일러가 확인한 관계를 따라가며 관련 소스를 살펴봅니다.")],
   impact: ["Impact Analysis", t("변경할 심볼을 선택하고 직접 참조와 간접 영향 경로를 확인합니다.")],
@@ -122,6 +126,7 @@ async function refresh(force = false) {
     if (force || !prior || prior.status.revision !== next.status.revision ||
       (["overview", "agents"].includes(state.view) && activityChanged && !writing) ||
       (["memory", "tasks", "handoff", "agents"].includes(state.view) && collaborationChanged && !writing) ||
+      (state.view === "workflow" && (activityChanged || collaborationChanged || prior.status.state !== next.status.state) && !writing && !workflow.editing()) ||
       (state.view === "arena" && collaborationChanged && !writing && !arenaUI.editing()) ||
       (state.view === "verification" && collaborationChanged && !writing && !verificationUI.editing())) await render();
   } catch (error) {
@@ -176,7 +181,8 @@ function openLocation(file, line) {
 }
 
 for (const item of document.querySelectorAll("[data-view]")) item.addEventListener("click", () => nav(item.dataset.view));
-if (document.documentElement.dataset.embedded === "true") {
+if (embedded) {
+  document.querySelector('[data-view="workflow"]').hidden = false;
   const preferences = document.querySelector("#desktop-preferences");
   preferences.hidden = false;
   preferences.addEventListener("click", () => parent.postMessage("codemind:preferences", "*"));
@@ -602,7 +608,9 @@ const arenaUI = arenaViews({ request, render, navigate: nav, state, element, gro
 const contractUI = contractViews({ request, render, navigate: nav, state, element, group, card, button, list, disclosure, openLocation, openArena: arenaUI.fromContract,
   openVerification });
 const verificationUI = verificationViews({ request, render, navigate: nav, state, element, group, card, button, list, disclosure, openLocation,
-  openContract: contractUI.open, openArena: arenaUI.open });
+  openContract: contractUI.open, openArena: arenaUI.open, reviewContract: arenaUI.fromContract });
+const workflow = workflowView({ request, render, navigate: nav, state, element, group, card, button, list, disclosure, openLocation,
+  contractUI, verificationUI, openArena: arenaUI.fromContract });
 const shared = collaborationViews({ request, render, refresh, navigate: nav, state, element, group, card, button, list, disclosure, time, openContract: contractUI.forTask });
 const analysis = analysisViews({ request, render, state, element, group, card, button, list, disclosure, openLocation });
 
@@ -615,7 +623,7 @@ async function render() {
   try {
     if (state.progress) paintStatus(state.progress);
     if (!state.data?.overview) { outlet.replaceChildren(head, element("p", "empty", t("분석 결과를 기다리고 있습니다."))); return; }
-    const views = { overview, map: codeMap, impact, live, verify: guardian, contracts: contractUI.changeContract, arena: arenaUI.view, verification: verificationUI.view,
+    const views = { workflow: workflow.view, overview, map: codeMap, impact, live, verify: guardian, contracts: contractUI.changeContract, arena: arenaUI.view, verification: verificationUI.view,
       ...analysis, ...shared, agents: () => shared.agents(agents()) };
     const content = await views[state.view]();
     if (id === renderId) outlet.replaceChildren(head, content);
@@ -623,5 +631,6 @@ async function render() {
     if (id === renderId) outlet.replaceChildren(head, element("p", "notice error", error.message));
   }
 }
+nav(state.view);
 void refresh();
 setInterval(() => void refresh(), 1000);

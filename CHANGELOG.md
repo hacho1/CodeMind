@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.0 Release Candidate
+
+- Added the Define, Develop, and Verify workflow to the Windows desktop default workspace view. It opens the existing task, contract, analysis, and verification views using the selected project and contract.
+- Added the resumable Inventory walkthrough with an actual UI edit, explicit test approval, recorded test evidence, and a final user decision. A second scenario exposes and repairs a protected pricing change in the managed demo.
+- Added a request, change, test, and blocking-item summary to Unified Verification. Actions link to the code, evidence, approved test plan, revalidation, revision instructions, optional review, and exception judgment.
+- Bundled the TypeScript standard declarations needed for installed and portable diagnostic checks. Updated the packaging-only `tar` dependency to 8.0.5 and documented the remaining build advisories.
+
+[Quick start](docs/QUICKSTART.md) · [Demo](docs/DEMO_GUIDE.md) · [0.9 validation](docs/0.9_VALIDATION.md)
+
 ## 0.8.0
 
 - Added Unified Verification with requirement-by-requirement evidence, stale results, priority groups, and actions for unresolved checks.

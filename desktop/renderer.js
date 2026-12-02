@@ -190,6 +190,7 @@ function setWorkspaceStatus(current) {
 
 function demoGuide() {
   return group("details", "demo-guide", node("summary", t("Demo guide")),
+    node("p", t("Start the Inventory walkthrough in Guided Workflow to follow the contract and verification steps.")),
     group("ol", "",
       node("li", t("In Code Map, find totalInventoryValue and follow calls between the UI, service, and data modules.")),
       node("li", t("Open Impact Analysis to see priority candidates before changing that function.")),

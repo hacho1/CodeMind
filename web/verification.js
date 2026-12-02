@@ -50,7 +50,8 @@ const name = (key) => terms[key] ? tr(...terms[key]) : String(key ?? "—").repl
 const titleOf = (gap) => language === "ko" ? name(gap.kind) : gap.title;
 const present = (gap) => gap.status !== "resolved";
 
-export function verificationViews({ request, render, navigate, state, element, group, card, button, list, disclosure, openLocation, openContract, openArena }) {
+export function verificationViews({ request, render, navigate, state, element, group, card, button, list, disclosure, openLocation,
+  openContract, openArena, reviewContract }) {
   let selected = "", arenaId = "", busy = false, detail = "", note = "", judging = false, exported = null, includeNotes = false, approveTests = false;
   const filters = {};
   const small = (text) => element("p", "small muted", text);
@@ -100,6 +101,14 @@ export function verificationViews({ request, render, navigate, state, element, g
     await request("contract_validate", { input: version(view), runTests });
     exported = null;
   };
+  function showTestApproval() {
+    approveTests = true;
+    void render().then(() => {
+      const controls = document.querySelector("#verification-controls");
+      controls?.scrollIntoView({ block: "nearest" });
+      controls?.querySelector(".test-approval button.primary")?.focus({ preventScroll: true });
+    });
+  }
   function recommended(gap, requirement) {
     if (gap.next === "run-approved-test") return tr("Approve and run the listed Node tests against the current source.",
       "현재 소스에서 목록의 Node 테스트 실행을 승인하세요.");
@@ -136,6 +145,55 @@ export function verificationViews({ request, render, navigate, state, element, g
       group("div", "verification-metrics", ...metrics.map(([key, count]) =>
         group("div", "verification-metric", element("span", "verification-dot"), element("span", "", count + " " + name(key))))));
   }
+  function brief(view) {
+    const changed = view.changes.filter(({ classification }) => classification === "protected" || classification === "outside");
+    const priority = view.gaps.filter(({ priority, status }) => status !== "resolved" && status !== "accepted-exception" &&
+      (status === "failed" || priority === "blocking"));
+    const executions = view.evidence.filter(({ kind, origin, executed }) => kind === "test-execution" && origin === "observed" && executed === true);
+    const tested = [...new Set(executions.flatMap(({ files }) => files))];
+    const planned = [...new Set(view.coverage.filter(({ check }) => check === "tests").flatMap(({ paths }) => paths))];
+    const remaining = planned.filter((file) => !tested.includes(file));
+    const copyRevision = (gaps) => async () => {
+      await navigator.clipboard.writeText([
+        view.contract.request, "Contract " + view.stamp.contractId + " · revision " + view.stamp.contractRevision,
+        "Compare fingerprint " + (view.stamp.fingerprint ?? "unavailable") + " before editing.",
+        "Keep protected targets: " + view.contract.protected.map(({ value }) => value).join(", "),
+        ...gaps.map((gap) => gap.status + " — " + gap.title + ". " + gap.reason + " " + gap.paths.join(", ") +
+          (gap.evidenceIds.length ? " (Evidence " + gap.evidenceIds.join(", ") + ")" : "")),
+        "Request current verification and have the user authorize any test execution.",
+      ].join("\n"));
+      state.message = tr("Revision instructions copied.", "재수정 지시를 복사했습니다.");
+    };
+    return card(tr("What needs attention", "우선 확인할 항목"),
+      group("div", "verification-brief",
+        group("div", "trace-card", element("h3", "", tr("Original request", "최초 요청")), element("p", "", view.contract.request)),
+        group("div", "trace-card", element("h3", "", tr("Actual changes", "실제 변경")),
+          small(view.changeCount === null ? tr("Current changes are unavailable.", "현재 변경을 확인할 수 없습니다.") :
+            view.changeCount + tr(" changed paths", "개 변경 경로")),
+          view.fresh ? small(changed.length + tr(" protected or out-of-scope paths shown", "개 보호 위반 또는 허용 범위 밖 경로 표시")) :
+            small(tr("Contract boundary checks need current evidence.", "계약 경계는 최신 근거가 필요합니다."))),
+        group("div", "trace-card", element("h3", "", tr("Test execution", "테스트 실행")),
+          !planned.length && small(tr("This contract lists no approved test group.", "계약에 지정된 승인 테스트 그룹이 없습니다.")),
+          planned.length > 0 && !view.fresh && small(tr("Current test evidence is unavailable.", "현재 소스의 테스트 근거가 없습니다.")),
+          view.fresh && list(executions.map(({ status, files, exitCode, timedOut }) =>
+            row(code(files.join(", ")), chip(status), small(timedOut ? tr("Timed out", "시간 초과") :
+              exitCode == null ? tr("Exit code unavailable", "종료 코드 확인 불가") : tr("Exit code ", "종료 코드 ") + exitCode))), ""),
+          view.fresh && remaining.length > 0 && small(tr("No execution recorded for ", "실행이 기록되지 않은 항목 ") + remaining.join(", ")))),
+      priority.length ? list(priority.slice(0, 4).map((gap) => group("div", "trace-card",
+        row(element("strong", "", titleOf(gap)), chip(gap.status)),
+        row(gap.canRunApprovedTest && canValidate(view) && button(tr("Review test approval", "테스트 실행 승인 확인"), showTestApproval, "primary"),
+          gap.paths[0] && button(gap.paths[0] + (gap.line ? ":" + gap.line : ""), () => openLocation(gap.paths[0], gap.line ?? 1), "path"),
+          button(name("review-evidence"), () => inspect(gap.id)),
+          view.stamp.fingerprint && !view.busy && button(tr("Review exception", "예외 수용 검토"), () => inspect(gap.id, true))))), "") :
+        small(tr("No unresolved blocking or failed item was listed in this snapshot.", "이 스냅샷에 미해결 필수 검증 또는 실패 항목이 없습니다.")),
+      priority.length > 4 && small(tr("More items appear in the full gap list.", "추가 항목은 전체 사각지대 목록에 있습니다.")),
+      row(canValidate(view) && guard(tr("Revalidate current source", "현재 소스 재검증"), revalidate(view, false)),
+        priority.length > 0 && guard(tr("Copy revision instructions", "재수정 지시 복사"), copyRevision(priority)),
+        view.fresh && view.stamp.reportId && button(name("request-review"), () => arenaId ?
+          openArena(arenaId) : reviewContract(view.stamp.contractId, view.stamp.contractRevision))),
+      element("p", "muted small", tr("Verification covers the declared requirements and recorded checks for this source snapshot.",
+        "검증 완료는 이 소스 스냅샷에서 선언된 요구사항과 기록된 확인 범위에 적용됩니다.")));
+  }
   function baseline(view, approved) {
     const allowed = new Set(approved);
     const files = [...new Set(view.coverage.filter(({ check }) => check === "tests").flatMap(({ paths }) => paths.filter((file) => allowed.has(file))))];
@@ -144,7 +202,7 @@ export function verificationViews({ request, render, navigate, state, element, g
       button(tr("Open change contract", "변경 계약 열기"), () => openContract(view.stamp.contractId)),
       arenaId && button("Arena", () => openArena(arenaId)));
     return group("section", "panel pad stack", toolbar,
-      approveTests && canValidate(view) && files.length && group("div", "trace-card",
+      approveTests && canValidate(view) && files.length && group("div", "trace-card test-approval",
         small(tr("Run the listed groups whose approved files still match the baseline.", "승인 파일이 기준점과 일치하는 목록의 테스트 그룹을 실행합니다.")),
         code("node --test " + files.join(" ")), row(guard(tr("Run approved contract tests", "승인된 계약 테스트 실행"), revalidate(view, true), true),
           button(tr("Cancel", "취소"), () => { approveTests = false; rerender(); }))),
@@ -185,9 +243,7 @@ export function verificationViews({ request, render, navigate, state, element, g
           gap.paths.length && code(gap.paths[0] + (gap.line ? ":" + gap.line : "")),
           small(language === "ko" ? recommended(gap, requirement) : gap.reason),
           row(gap.required && chip("blocking"), gap.basis !== "observed" && chip(gap.basis), gap.userDecision?.action === "hold" && chip("hold"),
-            gap.canRunApprovedTest && canValidate(view) && button(tr("Review approved tests", "승인 테스트 확인"), () => {
-              approveTests = true; void render().then(() => document.querySelector("#verification-controls")?.scrollIntoView({ block: "nearest" }));
-            }, "primary"),
+            gap.canRunApprovedTest && canValidate(view) && button(tr("Review approved tests", "승인 테스트 확인"), showTestApproval, "primary"),
             gap.paths[0] && gap.next === "inspect-code" && button(name("inspect-code"), () => openLocation(gap.paths[0], gap.line ?? 1)),
             button(name("review-evidence"), () => inspect(gap.id))))));
     });
@@ -323,7 +379,7 @@ export function verificationViews({ request, render, navigate, state, element, g
     const result = await request("verification_snapshot", { input: { id: selected, revision: contract.revision, arenaId: arenaId || undefined } });
     const controls = baseline(result, data.approved);
     controls.id = "verification-controls";
-    return group("div", "stack", toolbar, summary(result), controls,
+    return group("div", "stack", toolbar, summary(result), brief(result), controls,
       result.arena && !result.arena.revealed && small(tr("The selected Arena review is still sealed.", "선택한 Arena 검토는 봉인 상태입니다.")),
       gapList(result), evidencePanel(result), matrix(result),
       card(tr("Linked verification", "연결된 검증 결과"),
@@ -340,5 +396,8 @@ export function verificationViews({ request, render, navigate, state, element, g
             row(chip(gap.status), button(titleOf(gap), () => inspect(gap.id)))), tr("No recorded resolution or judgment.", "기록된 해결 또는 판단 없음")))),
       downloads(result));
   }
-  return { view, editing: () => busy || judging || approveTests, open(id, arena) { reset(id, arena); navigate("verification"); } };
+  return {
+    view, editing: () => busy || judging || approveTests,
+    open(id, arena, reviewTests = false) { reset(id, arena); approveTests = reviewTests; navigate("verification"); },
+  };
 }

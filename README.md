@@ -4,6 +4,7 @@
 
 CodeMind is a Windows desktop workspace for defining what a coding agent may change, checking its work against evidence, and deciding what still needs verification. It analyzes TypeScript and experimentally supports JavaScript with a compatible compiler configuration.
 
+- Start in **Guided Workflow**. **Define** the task and approve its contract, **Develop** with the approved instructions and actual change list, then **Verify** the evidence and record your decision.
 - Explore compiler-resolved file and symbol relationships in **Code Map**. Use **Impact Analysis** to review prioritized changes before editing.
 - Define allowed paths, protected code, and acceptance criteria in **Change Contract**. Approve a baseline, review observed edits and verification results, and record your final decision. [Change Contract guide](docs/CHANGE_CONTRACT.md)
 - Open **Unified Verification** to find missing tests, outdated evidence, analysis limits, and manual checks for each requirement. It works with a Change Contract and no model connection. [Blind Spot Detector guide](docs/BLIND_SPOT_DETECTOR.md)
@@ -15,9 +16,9 @@ CodeMind is a Windows desktop workspace for defining what a coding agent may cha
 
 The Windows x64 package targets Windows 10/11. The release build has been exercised on Windows 11. It includes Node.js for analysis and MCP. Git enables branch, diff, and commit context. Static analysis and the bundled demo work without Git.
 
-Run `CodeMind-0.8.0-Setup-x64.exe` from the prepared distribution. Launch **CodeMind** from Start and choose **Open Project** or **Try Demo**. The installer and portable archive have SHA-256 checksums. GitHub Release publication is pending. [Installation](docs/INSTALLATION.md) · [Quick start](docs/QUICKSTART.md)
+Run `CodeMind-0.9.0-Setup-x64.exe` from the prepared release candidate. Launch **CodeMind** from Start and choose **Open Project** or **Try Demo**. In the Inventory walkthrough you can apply a TypeScript edit, see a missing test, approve its execution, and review the outcome without connecting an agent. [Installation](docs/INSTALLATION.md) · [Quick start](docs/QUICKSTART.md) · [Demo guide](docs/DEMO_GUIDE.md)
 
-![CodeMind 0.8 Unified Verification showing the Inventory demo's unexecuted required test](docs/images/codemind-0.8-verification.png)
+![CodeMind 0.9 Unified Verification showing a required Inventory test awaiting execution](docs/images/codemind-0.9-verification.png)
 
 In a trusted project, choose **Agent Hub**, select your agent, review the registration, and run **Verify local MCP**. Open a new session in the agent to check provider-side tool use. Connected agents can send the data they receive to their providers. [MCP connection guide](docs/MCP_SETUP.md)
 
@@ -26,6 +27,8 @@ On the 0.4.1 synthetic 72-file task, the analyzer found all 19 required files. O
 The repository currently has no separate first-party license. Bundled components carry their own licenses. [Third-party notices](THIRD_PARTY_NOTICES)
 
 In the three 0.7 trial cases, the single review surfaced all four expected issues and Arena surfaced three. The omitted item was a required test run that the review packet already showed as unverified. The 0.8 detector surfaces that gap from the stored evidence without calling a model. [0.7 validation](docs/0.7_VALIDATION.md) · [0.8 validation](docs/0.8_VALIDATION.md)
+
+[0.9 validation](docs/0.9_VALIDATION.md) · [Release checklist](docs/RELEASE_CHECKLIST.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 
 [0.4 performance](docs/PERFORMANCE.md) · [0.3 validation](docs/0.3_VALIDATION.md) · [Benchmark history](docs/BENCHMARK.md)
 

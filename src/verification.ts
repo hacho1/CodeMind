@@ -219,11 +219,15 @@ export class Verification {
       const all = [...current.values()];
       const state = { stamp: scan.stamp, gaps: [...all.filter(({ id }) => present.has(id)),
         ...all.filter(({ id }) => !present.has(id)).reverse()].slice(0, maxStateGaps) };
-      if (!prior) store.insert("verification-state", state, key);
-      else if (events.length || JSON.stringify(prior.gaps) !== JSON.stringify(state.gaps)) {
-        store.update("verification-state", { ...prior, ...state }, prior.revision);
+      // A pending execution can make a current check look stale temporarily. Keep its last
+      // observed reason until the new report can resolve it against actual evidence.
+      if (!scan.busy) {
+        if (!prior) store.insert("verification-state", state, key);
+        else if (events.length || JSON.stringify(prior.gaps) !== JSON.stringify(state.gaps)) {
+          store.update("verification-state", { ...prior, ...state }, prior.revision);
+        }
+        for (const event of events) store.insert("verification-event", event);
       }
-      for (const event of events) store.insert("verification-event", event);
       return { ...scan, gaps: sortGaps(state.gaps), history: store.verificationEvents<Event>(key), historicalOmitted: all.length - state.gaps.length };
     });
   }

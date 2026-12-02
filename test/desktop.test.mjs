@@ -101,7 +101,7 @@ test("desktop opens isolated workspaces, verifies MCP and exercises the bundled 
   }
   const click = (name) => press(window.getByRole("button", { name, exact: true }));
   const view = () => window.frameLocator("iframe");
-  const navigate = (name) => press(view().getByRole("button", { name, exact: true }));
+  const navigate = (name) => press(view().locator("nav").getByRole("button", { name, exact: true }));
   const frameHeading = (name) => view().getByRole("heading", { name }).first();
   const show = async (root) => {
     // Test the real shell from the native selection result onward without moving the user's pointer.
@@ -139,12 +139,19 @@ test("desktop opens isolated workspaces, verifies MCP and exercises the bundled 
     await window.getByLabel("Exclude directories").fill("hidden");
     await click("Analyze project");
     await ready();
+    await frameHeading("Guided Workflow").waitFor();
+    await assert.rejects(query("guided_demo_status"), /managed Inventory demo/);
+    await press(view().locator("main").getByRole("button", { name: "New change contract", exact: true }));
+    await frameHeading("New change contract").waitFor();
+    await press(view().getByRole("button", { name: "Close draft editor", exact: true }));
+    await navigate("Code Map");
     await frameHeading("Code Map").waitFor();
     const scope = await query("workspace");
     assert.equal(scope.overview.fileCount, 2);
     assert.deepEqual(scope.scope, { config: "tsconfig.json", exclude: ["hidden"] });
     assert.equal(scope.compiler.analyzer, "6.0.3");
     assert.equal(scope.compiler.projectDiagnostics, "unverified");
+    assert.equal((await query("baseline")).errors, 0, "A clean project must load the bundled TypeScript standard library");
     assert.equal((await query("collab_handoffs", { input: { limit: 1 } })).items.length, 0);
     await press(view().getByRole("button", { name: "Symbols", exact: true }));
     await view().locator('button[aria-pressed="true"]').filter({ hasText: /^Symbols$/ }).waitFor();
@@ -186,7 +193,7 @@ test("desktop opens isolated workspaces, verifies MCP and exercises the bundled 
     const firstURL = backendURL;
     await click("Try Demo");
     await ready();
-    await frameHeading("Code Map").waitFor();
+    await frameHeading("Guided Workflow").waitFor();
     await assert.rejects(fetch(firstURL + "/api/status"));
     assert.equal(await readFile(configPath, "utf8"), config, "Workspace switches must preserve registered MCP targets");
     const demo = await query("workspace");
@@ -384,6 +391,8 @@ test("desktop opens isolated workspaces, verifies MCP and exercises the bundled 
     await window.getByRole("heading", { name: "최근 프로젝트", exact: true }).waitFor();
     await press(window.locator(".project-row").filter({ hasText: "인벤토리 데모" }).getByRole("button", { name: "열기", exact: true }));
     await window.locator("#desktop-stage[data-state=ready]").waitFor({ timeout: 40_000 });
+    await frameHeading("안내형 작업 흐름").waitFor();
+    await navigate("코드 맵");
     await frameHeading("Code Map").waitFor();
     assert.equal(await view().locator("html").getAttribute("lang"), "ko");
     assert.equal(await view().locator("html").getAttribute("data-theme"), "light");
@@ -402,6 +411,8 @@ test("desktop opens isolated workspaces, verifies MCP and exercises the bundled 
     await press(window.getByRole("button", { name: "데모 초기화", exact: true }));
     await window.waitForFunction((previous) => document.querySelector("iframe")?.src && document.querySelector("iframe").src !== previous, copiedDemoURL);
     await window.locator("#desktop-stage[data-state=ready]").waitFor({ timeout: 40_000 });
+    await frameHeading("안내형 작업 흐름").waitFor();
+    await navigate("코드 맵");
     await frameHeading("Code Map").waitFor();
     assert.equal((await query("architecture", { limit: 4, offset: 0 })).report.violations.total, 1);
     info.scopeFiles = scope.overview.fileCount;

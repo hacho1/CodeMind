@@ -85,6 +85,7 @@ const assets = new Map([
   ["/contracts.js", ["contracts.js", "text/javascript; charset=utf-8"]],
   ["/arena.js", ["arena.js", "text/javascript; charset=utf-8"]],
   ["/verification.js", ["verification.js", "text/javascript; charset=utf-8"]],
+  ["/workflow.js", ["workflow.js", "text/javascript; charset=utf-8"]],
   ["/i18n.js", ["i18n.js", "text/javascript; charset=utf-8"]],
 ].map(([path, [file, type]]) => [path, { data: readFileSync(new URL("../web/" + file, import.meta.url)), type }]));
 

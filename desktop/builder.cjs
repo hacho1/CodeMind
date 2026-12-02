@@ -16,7 +16,11 @@ module.exports = {
     "!**/*.map"],
   // Builder's ZIP cache uses the directory timestamp, which can miss edited descendants.
   afterPack: ({ outDir }) => rm(join(outDir, "CodeMind-" + version + "-Portable-x64.zip"), { force: true }),
-  extraResources: [{ from: ".local/desktop-runtime", to: "runtime", filter: ["node.exe", "LICENSE.Node.txt"] }],
+  extraResources: [
+    { from: ".local/desktop-runtime", to: "runtime", filter: ["node.exe", "LICENSE.Node.txt"] },
+    // The normal dependency filter excludes declarations that the bundled analyzer needs.
+    { from: "node_modules/typescript/lib", to: "app/node_modules/typescript/lib", filter: ["lib*.d.ts"] },
+  ],
   electronFuses: { runAsNode: false, enableNodeOptionsEnvironmentVariable: false },
   win: { signExecutable: false, icon: "desktop/icon.ico", artifactName: artifact("Portable") },
   nsis: {
