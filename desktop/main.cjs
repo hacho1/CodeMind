@@ -4,11 +4,13 @@ const { randomBytes, randomUUID } = require("node:crypto");
 const { appendFile, cp, mkdir, readFile, rename, rm, stat, writeFile } = require("node:fs/promises");
 const { isAbsolute, join, relative, resolve, sep } = require("node:path");
 const { Registry, inspectProject, projectRoot, projectSettings, present } = require("./projects.cjs");
+const { createCompanion } = require("./companion/window.cjs");
 
 const home = "codemind://app/";
 const docs = "https://github.com/hacho1/CodeMind/blob/codex/mvp/docs/QUICKSTART.md";
 const assets = new Map([["/", ["index.html", "text/html"]], ["/shell.css", ["shell.css", "text/css"]],
-  ["/renderer.js", ["renderer.js", "text/javascript"]], ["/strings.js", ["strings.js", "text/javascript"]]]);
+  ["/renderer.js", ["renderer.js", "text/javascript"]], ["/strings.js", ["strings.js", "text/javascript"]],
+  ["/mindy-labels.js", ["companion/labels.js", "text/javascript"]], ["/mindy.svg", ["companion/assets/mindy.svg", "image/svg+xml"]]]);
 const requestedData = process.env.CODEMIND_USER_DATA;
 const hidden = process.env.CODEMIND_DESKTOP_NO_SHOW === "1";
 if (hidden) app.disableHardwareAcceleration();
@@ -17,7 +19,7 @@ app.setName("CodeMind");
 app.setAppUserModelId("dev.codemind.desktop");
 if (requestedData && isAbsolute(requestedData)) app.setPath("userData", requestedData);
 
-let win, registry, active, draft;
+let win, registry, active, draft, companion;
 let serial = Promise.resolve();
 let quitting = false;
 let cleared = false;
@@ -41,12 +43,30 @@ function snapshot() {
   return {
     version: app.getVersion(), engineVersion: require("../package.json").dependencies.typescript,
     projects: registry.list(), preferences: registry.data.preferences,
+    companion: companion?.snapshot() ?? null,
     current: active ? { project: active.project, url: active.url ?? null, status: active.status ?? { state: "indexing", stage: "discovery" } } : null,
   };
 }
 
 function publish() {
+  companion?.workspace(active);
   if (win && !win.isDestroyed()) win.webContents.send("codemind:state", snapshot());
+}
+
+function enqueue(action) {
+  const pending = serial.then(action);
+  serial = pending.catch(() => {});
+  return pending;
+}
+
+function openCompanionDestination(destination) {
+  if (!win || win.isDestroyed() || destination.projectId !== (active?.project.id ?? null)) return;
+  if (!hidden) {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  }
+  win.webContents.send("codemind:companion-open", destination);
 }
 
 const engine = () => join(app.getAppPath(), "dist");
@@ -102,6 +122,10 @@ async function begin(project) {
   child.stderr.resume();
   child.on("message", (message) => {
     if (active !== current || !message || typeof message !== "object") return;
+    if (message.type === "companion-status" || message.type === "companion-dirty") {
+      companion?.receive(current, message);
+      return;
+    }
     if (message.type === "status" && message.status && typeof message.status.state === "string") {
       if (message.status.state === "error") logLifecycle("worker-error", { memoryLimit: /memory limit/i.test(message.status.error ?? "") });
       if (message.status.state === "ready" && current.status?.state !== "ready") {
@@ -278,6 +302,11 @@ async function action(method, input) {
       break;
     }
     case "preferences": registry.data.preferences = registry.preferences(input); break;
+    case "companionSettings": await companion?.change(input); return snapshot();
+    case "companionShow": await companion?.show(); return snapshot();
+    case "companionHide": companion?.hide(); return snapshot();
+    case "companionImport": await companion?.choose(input.mode); return snapshot();
+    case "companionRestore": await companion?.resetAppearance(); return snapshot();
     case "logs": await shell.openPath(dataDirectory()); return null;
     case "close": await closeProject(); return snapshot();
     case "retry": if (active) return begin(active.project); else return snapshot();
@@ -288,6 +317,7 @@ async function action(method, input) {
     default: throw new Error("Unknown CodeMind action.");
   }
   await registry.save();
+  if (method === "preferences") await companion?.sync();
   publish();
   return snapshot();
 }
@@ -306,7 +336,9 @@ async function createWindow() {
   desktopSession.setPermissionCheckHandler(canWriteClipboard);
   desktopSession.protocol.handle("codemind", async (request) => {
     const url = new URL(request.url);
-    const asset = url.hostname === "app" && request.method === "GET" && assets.get(url.pathname);
+    if (url.hostname !== "app" || request.method !== "GET") return new Response(null, { status: 404 });
+    if (url.pathname === "/mindy-appearance.png") return companion?.imageResponse(url) ?? new Response(null, { status: 404 });
+    const asset = assets.get(url.pathname);
     if (!asset) return new Response(null, { status: 404 });
     return new Response(await readFile(join(__dirname, asset[0])), { headers: {
       "content-type": asset[1] + "; charset=utf-8", "x-content-type-options": "nosniff",
@@ -336,16 +368,19 @@ async function createWindow() {
     return { action: "deny" };
   });
   win.on("ready-to-show", () => { if (!hidden) win.show(); });
+  win.on("closed", () => { companion?.close(); });
   ipcMain.handle("codemind:request", (event, method, input = {}) => {
     if (event.sender !== win?.webContents || event.senderFrame !== win.webContents.mainFrame || event.senderFrame.url !== home ||
       typeof method !== "string" || !input || typeof input !== "object" || Array.isArray(input)) {
       return { error: "This request is outside the desktop shell." };
     }
-    const pending = serial.then(() => action(method, input));
-    serial = pending.catch(() => {});
+    const pending = enqueue(() => action(method, input));
     return pending.then((value) => ({ value }), (error) => ({ error: safeError(error) }));
   });
+  companion = await createCompanion({ registry, offscreen: hidden, mainWindow: () => win, open: openCompanionDestination, publish, enqueue })
+    .catch(() => { logLifecycle("companion-unavailable"); return undefined; });
   await win.loadURL(home);
+  void companion?.sync();
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -366,6 +401,7 @@ else {
     event.preventDefault();
     if (quitting) return;
     quitting = true;
+    companion?.close();
     void serial.catch(() => {}).then(async () => {
       const current = active;
       active = undefined;

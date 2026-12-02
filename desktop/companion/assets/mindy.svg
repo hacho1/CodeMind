@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 154">
+  <defs>
+    <linearGradient id="coat" x1="0" x2=".25" y2="1">
+      <stop stop-color="#fffdf6"/><stop offset="1" stop-color="#e8ddff"/>
+    </linearGradient>
+    <g id="shadow">
+      <ellipse cx="91" cy="137" rx="56" ry="8" fill="#362b56" opacity=".23"/>
+    </g>
+    <g id="tail" stroke="#584473" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M107 113c17 1 26-8 29-18 3-11-3-17-2-23 1-8 8-10 14-7 8 4 10 16 7 29-4 18-20 34-43 33z" fill="url(#coat)"/>
+      <path d="M134 76c7 4 15 4 21 0" fill="none" stroke="#c7a7f7" stroke-width="4"/>
+    </g>
+    <g id="cat" stroke="#584473" stroke-width="3" stroke-linejoin="round">
+      <path d="M54 102c5-16 21-21 37-20 19 0 35 10 36 30 4 7 3 15-6 18H53c-11-2-13-11-8-18z" fill="url(#coat)"/>
+      <path d="M62 128c-2-4 0-10 5-12m43 12c2-4 0-10-5-12" fill="none" stroke-linecap="round"/>
+      <path d="M43 67c-3-12-3-26 0-40 1-5 6-8 10-5l25 16c7-2 17-2 24 0l25-16c5-3 9 0 10 5 3 14 3 28 0 40 3 21-15 36-47 36S40 88 43 67z" fill="url(#coat)"/>
+      <path d="m49 32 18 12c-7 3-12 8-16 13-2-10-2-17-2-25zm82 0-18 12c7 3 12 8 16 13 2-10 2-17 2-25z" fill="#d7a6e5" stroke="none"/>
+      <path d="M73 42c5 6 12 9 18 9 6 0 13-3 17-9-12-4-24-4-35 0z" fill="#cbb1f5" stroke="none"/>
+      <path d="M59 98c16 8 45 8 63 0" fill="none" stroke="#8b65db" stroke-width="6" stroke-linecap="round"/>
+      <path d="m90 102 8 4v8l-8 4-8-4v-8z" fill="#9165e0" stroke-width="2"/>
+      <path d="m90 105 4 5-4 5-4-5z" fill="#fff0a9" stroke="none"/>
+    </g>
+    <g id="eyes" fill="#392b51">
+      <ellipse cx="70" cy="66" rx="5.3" ry="6.5"/><ellipse cx="110" cy="66" rx="5.3" ry="6.5"/>
+      <circle cx="71.8" cy="64.3" r="1.7" fill="#fffdf6"/><circle cx="111.8" cy="64.3" r="1.7" fill="#fffdf6"/>
+    </g>
+    <g id="snout" stroke-linecap="round" stroke-linejoin="round">
+      <ellipse cx="58" cy="77" rx="6.8" ry="3.3" fill="#f4b7c7" opacity=".69"/>
+      <ellipse cx="122" cy="77" rx="6.8" ry="3.3" fill="#f4b7c7" opacity=".69"/>
+      <path d="M86 73q4-3 8 0l-4 4z" fill="#a76b92"/>
+      <path d="M90 77q0 6-5 6-3 0-4-2m9-4q0 6 5 6 3 0 4-2" fill="none" stroke="#614871" stroke-width="1.8"/>
+      <path d="m44 73-8-2m8 8-9 2m101-8 8-2m-8 8 9 2" stroke="#876f9d" stroke-width="1.6"/>
+    </g>
+  </defs>
+  <use href="#shadow"/><use href="#tail"/><use href="#cat"/><use href="#eyes"/><use href="#snout"/>
+</svg>

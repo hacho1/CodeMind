@@ -22,6 +22,10 @@
 
 Codex로 안내형 작업 흐름, 데모와 통합 검증 개선을 구현했다. Codebase Memory로 기존 모듈과 호출 경로를 확인하고 Playwright로 격리된 Electron 앱을 실행했다. 안내형 데모는 샘플로 제공한 TypeScript와 승인된 Node 테스트를 사용한다. 모델이 코드를 작성한 것으로 표시하지 않는다. STDIO 응답과 실제 모델 도구 호출은 검증 보고서에서 각각 기록한다. [0.9 검증](0.9_VALIDATION.md)
 
+## 0.9.1 Desktop Companion
+
+Codex와 Codebase Memory로 상태 전달 경계를 확인하고 Playwright로 격리된 Electron 창을 실행해 연결을 확인했다. 기본 고양이 SVG는 이 저장소에서 제작했다. 사용자 PNG는 로컬에서 처리한다. 테스트 도구의 Arena 데이터는 자동화 시험에서 생성한 합성 제출이다.
+
 ## 직접 의존성
 
 | 패키지 | 버전 | 용도 | 라이선스 |

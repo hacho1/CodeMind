@@ -1,6 +1,6 @@
 {
   "name": "codemind-mvp",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "private": true,
   "type": "module",
   "main": "desktop/main.cjs",
@@ -11,7 +11,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-concurrency=1 test/codemind.test.mjs test/phase2.test.mjs test/phase3.test.mjs test/phase4.test.mjs test/phase041.test.mjs test/contracts.test.mjs test/arena.test.mjs test/verification.test.mjs test/workflow.test.mjs",
+    "test": "node --test --test-concurrency=1 test/codemind.test.mjs test/phase2.test.mjs test/phase3.test.mjs test/phase4.test.mjs test/phase041.test.mjs test/contracts.test.mjs test/arena.test.mjs test/verification.test.mjs test/workflow.test.mjs test/companion.test.mjs",
     "bench": "node bench/run.mjs",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/dashboard.js",
@@ -23,7 +23,7 @@
     "bench:performance": "node bench/performance.mjs",
     "desktop": "npm run build && node scripts/desktop-runtime.mjs && electron .",
     "dist:win": "npm run build && node scripts/desktop-runtime.mjs && electron-builder --config desktop/builder.cjs --win nsis zip --x64 --publish never && node scripts/release-checksums.mjs",
-    "test:desktop": "node --test --test-concurrency=1 test/desktop.test.mjs test/desktop-workflow.test.mjs"
+    "test:desktop": "node --test --test-concurrency=1 test/desktop.test.mjs test/desktop-workflow.test.mjs test/desktop-companion.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "2.4.0",

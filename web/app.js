@@ -614,6 +614,35 @@ const workflow = workflowView({ request, render, navigate: nav, state, element, 
 const shared = collaborationViews({ request, render, refresh, navigate: nav, state, element, group, card, button, list, disclosure, time, openContract: contractUI.forTask });
 const analysis = analysisViews({ request, render, state, element, group, card, button, list, disclosure, openLocation });
 
+if (embedded) {
+  const destinations = new Set(["overview", "workflow", "tasks", "architecture", "verify", "contracts", "verification", "arena"]);
+  let routeVersion = 0;
+  window.addEventListener("message", async (event) => {
+    if (event.source !== parent || event.origin !== "codemind://app" || event.data?.type !== "codemind:mindy:route") return;
+    const selection = event.data.destination;
+    if (!destinations.has(selection?.view)) return;
+    const version = ++routeVersion;
+    if (!["contracts", "verification", "arena"].includes(selection.view)) { nav(selection.view); return; }
+    try {
+      const { contract } = await request("contract_detail", { input: { id: selection.contractId, revision: selection.revision } });
+      if (!contract.scopeMatches || contract.status === "cancelled") throw new Error();
+      if (version !== routeVersion) return;
+      if (selection.view === "contracts" || !contract.baseline) { contractUI.open(contract.id); return; }
+      if (selection.view === "arena") {
+        const { session } = await request("arena_snapshot", { input: { id: selection.arenaId } });
+        if (version !== routeVersion) return;
+        const stamp = session.stamp;
+        if (session.fresh && stamp.contractId === contract.id && stamp.contractRevision === contract.revision) {
+          arenaUI.open(session.id);
+          return;
+        }
+      }
+      verificationUI.open(contract.id);
+    } catch { if (version === routeVersion) nav("overview"); }
+  });
+  parent.postMessage("codemind:mindy:ready", "codemind://app");
+}
+
 async function render() {
   const id = ++renderId;
   observer?.disconnect();

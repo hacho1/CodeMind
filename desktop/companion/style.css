@@ -1,0 +1,140 @@
+:root {
+  color-scheme: dark;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  --bg: #211b31;
+  --edge: #6d5987;
+  --ink: #f8f1ff;
+  --tint: #c9afef;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #fcf6ff;
+  --edge: #9b83bb;
+  --ink: #332349;
+  --tint: #654293;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  height: 100vh;
+  display: grid;
+  grid-template-rows: 1fr 15px minmax(0, 70%);
+  justify-items: center;
+  overflow: hidden;
+  padding: 5px 10px 10px;
+}
+#bubble {
+  align-self: end;
+  position: relative;
+  max-width: 100%;
+  margin: 0 0 3px;
+  padding: .44rem .6rem;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  color: var(--ink);
+  background: var(--bg);
+  font-size: 11px;
+  font-weight: 540;
+  line-height: 1.35;
+  text-align: center;
+}
+#drag {
+  grid-row: 2;
+  align-self: center;
+  border-radius: 9px;
+  border: 1px solid var(--edge);
+  background: var(--bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 52px;
+  height: 13px;
+  app-region: drag;
+}
+#drag i { width: 3px; height: 3px; border-radius: 50%; background: var(--tint); }
+#pet {
+  grid-row: 3;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  color: inherit;
+  app-region: no-drag;
+}
+#pet:focus-visible { outline: 2px solid var(--tint); outline-offset: 1px; border-radius: 12px; }
+#look { position: relative; display: grid; justify-items: center; width: 100%; isolation: isolate; }
+#mindy, #accessories {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  overflow: visible;
+}
+#mindy.replaced { visibility: hidden; }
+#accessories { z-index: 2; pointer-events: none; }
+#accessories g, #yawn { visibility: hidden; }
+#status {
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--edge);
+  border-radius: 50px;
+  min-height: 25px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 640;
+  box-shadow: 0 3px 5px #160d2c45;
+}
+#status i { flex: none; border-radius: 50%; background: var(--tint); width: 7px; height: 7px; }
+#raster { height: 95%; aspect-ratio: 1; position: relative; overflow: hidden; align-self: center; }
+#uploaded { display: block; width: 100%; height: 100%; object-fit: contain; }
+#raster[data-mode="sheet"] #uploaded { position: absolute; width: 400%; height: 200%; max-width: none; translate: var(--sx, 0%) var(--sy, 0%); }
+body[data-state="working"] { --sx: -25%; }
+body[data-state="reviewing"] { --sx: -50%; }
+body[data-state="verifying"] { --sx: -75%; }
+body[data-state="violation"] { --sy: -50%; }
+body[data-state="attention"] { --sx: -25%; --sy: -50%; }
+body[data-state="verified"] { --sx: -50%; --sy: -50%; }
+body[data-state="disconnected"] { --sx: -75%; --sy: -50%; }
+body[data-state="working"] #laptop, body[data-state="reviewing"] #magnifier,
+body[data-state="verifying"] #checklist, body[data-state="violation"] #alarm,
+body[data-state="attention"] #question, body[data-state="verified"] #stars,
+body[data-state="disconnected"] #offline { visibility: visible; }
+#look:has(#raster:not([hidden])) #accessories { display: none; }
+body[data-state="violation"] #status i { background: #f08094; }
+body[data-state="attention"] #status i { background: #f4bf58; }
+body[data-state="verified"] #status i { background: #56c8a0; }
+body[data-state="disconnected"] #status i { background: #9393ad; }
+body[data-state="disconnected"] #character { opacity: .7; }
+#eyes { transform-origin: 50% 43%; }
+#tail { transform-origin: 69% 79%; }
+#character, #raster, #body { transform-origin: 50% 83%; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion="on"][data-state="idle"] #tail { animation: tail 5s ease-in-out infinite; }
+  [data-motion="on"][data-state="idle"] #eyes { animation: blink 5s infinite, asleep 3s 42s forwards; }
+  [data-motion="on"][data-state="idle"] #yawn { animation: yawn 2s 37s; }
+  [data-motion="on"][data-state="working"] #body { animation: type 1.5s ease-in-out infinite; }
+  [data-motion="on"][data-state="reviewing"] #body { animation: inspect 2.5s ease-in-out infinite; }
+  [data-motion="on"][data-state="verifying"] #character { animation: tick 2.4s ease-in-out infinite; }
+  [data-motion="on"][data-state="attention"] #body { animation: inspect 1.1s ease-in-out both; }
+  [data-motion="on"][data-state="violation"] :is(#character, #raster) { animation: startled .75s ease-out both; }
+  [data-motion="on"][data-state="verified"] :is(#character, #raster) { animation: jump 1.3s ease-in-out both; }
+}
+@keyframes blink { 0%, 48%, 55%, 100% { scale: 1 1; } 51% { scale: 1 .12; } }
+@keyframes tail { 0%, 100% { rotate: -4deg; } 52% { rotate: 9deg; } }
+@keyframes asleep { to { scale: 1 .16; } }
+@keyframes yawn { 25%, 75% { visibility: visible; } }
+@keyframes type { 0%, 50%, 100% { translate: 0 0; } 19%, 75% { translate: 0 2px; } }
+@keyframes inspect { 0%, 100% { rotate: 0deg; } 57% { rotate: 8deg; } }
+@keyframes tick { 0%, 100% { rotate: 0deg; } 45% { rotate: -4deg; } }
+@keyframes startled { 27% { translate: 0 -8px; rotate: -8deg; } 55% { rotate: 3deg; } }
+@keyframes jump { 38% { translate: 0 -11px; } 68% { translate: 0 1px; } }

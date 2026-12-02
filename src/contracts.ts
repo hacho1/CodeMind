@@ -8,7 +8,7 @@ import { baselineEvidence, evaluateContract, evidenceItem, executeContractTests,
   scopeRequirementId, type ContractBaseline, type EvidenceStamp } from "./contract-validation.ts";
 import type { ProjectStore, Stored } from "./project-store.ts";
 import { containsSecret } from "./redaction.ts";
-import type { Workspace } from "./workspace.ts";
+import type { IndexState, Workspace } from "./workspace.ts";
 
 type Workflow = "draft" | "approved" | "active" | "pending-verification" | "accepted" | "revision-requested" | "cancelled";
 type Head = {
@@ -126,7 +126,7 @@ export class Contracts {
     } catch { return false; }
   }
 
-  verificationInputs(id: string, revision?: number) {
+  verificationInputs(id: string, revision?: number, index?: IndexState) {
     const row = this.#row(id);
     if (revision !== undefined && revision !== row.contractRevision) throw new Error("Use the current contract revision.");
     if (!row.approvedAt || !row.baselineId || row.status === "cancelled") throw new Error("Select an approved contract.");
@@ -137,22 +137,23 @@ export class Contracts {
     let observation: ContractObservation | null = null;
     if (row.scope === this.scope) {
       try {
-        const captured = observeContract(this.#workspace);
+        const captured = observeContract(this.#workspace, index);
         if (this.#workspace.status.state === "ready") observation = captured;
       } catch { /* An unavailable index cannot validate a current result. */ }
     }
     const busy = Boolean(row.lease && row.lease.until > Date.now());
-    const fresh = Boolean(observation && report && !busy && !report.stale && !report.branchChanged &&
+    const sourceMatches = Boolean(observation && report && !report.stale && !report.branchChanged &&
       report.contractRevision === row.contractRevision && report.baselineId === base.id && report.scope === this.scope &&
       report.indexFingerprint === observation.index.snapshot.fingerprint && report.fingerprint === observation.fingerprint &&
       observation.index.snapshot.branch === base.git.branch);
-    return { row, spec, base, report, previous, observation, fresh, busy, scope: this.scope, approved: this.#approved };
+    return { row, spec, base, report, previous, observation, fresh: sourceMatches && !busy, sourceMatches,
+      busy, scope: this.scope, approved: this.#approved };
   }
 
-  verificationStillCurrent(input: ReturnType<Contracts["verificationInputs"]>) {
+  verificationStillCurrent(input: ReturnType<Contracts["verificationInputs"]>, index?: IndexState) {
     if (this.#row(input.row.id).revision !== input.row.revision || !input.observation) return false;
     try {
-      return observeContract(this.#workspace).fingerprint === input.observation.fingerprint && this.#workspace.status.state === "ready";
+      return observeContract(this.#workspace, index).fingerprint === input.observation.fingerprint && this.#workspace.status.state === "ready";
     } catch { return false; }
   }
 

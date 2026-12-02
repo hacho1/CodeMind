@@ -7,8 +7,7 @@ import { page, publicSymbol, type Page } from "./queries.ts";
 import { readState } from "./state.ts";
 import { compactChanges, compareSnapshots, type Workspace } from "./workspace.ts";
 
-export function architectureReport(workspace: Workspace, bounds: Page = {}) {
-  const index = workspace.refresh();
+export function architectureReport(workspace: Workspace, bounds: Page = {}, index = workspace.refresh()) {
   const saved = baseline(workspace.root, workspace.scopeKey);
   const touched = saved ? compareSnapshots(saved.snapshot, index.snapshot).files.flatMap(({ path, from }) => from ? [from, path] : [path]) : [];
   const result = inspectArchitecture(index, saved?.snapshot, reviewedPaths(index, saved ?? undefined, touched));

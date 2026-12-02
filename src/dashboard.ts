@@ -38,6 +38,7 @@ function notify(message: object) {
   if (desktopToken && process.connected && !closing) process.send?.(message, () => {});
 }
 worker.on("message", (message) => {
+  if (message.companionDirty) { notify({ type: "companion-dirty" }); return; }
   if (message.status) {
     status = Atomics.load(cancellation, 0) ? { ...message.status, state: "paused", stage: undefined } : message.status;
     notify({ type: "status", status });
@@ -63,16 +64,16 @@ worker.on("error", (error) => {
   pending.clear();
 });
 
-function send(operation: unknown) {
+function send(operation: unknown, companion = false) {
   return new Promise((resolve, reject) => {
     if (workerError) { reject(new Error(workerError)); return; }
     const id = ++sequence;
     const timer = setTimeout(() => {
       pending.delete(id);
       reject(new Error("The analysis request timed out."));
-    }, 110_000);
+    }, companion ? 12_000 : 110_000);
     pending.set(id, { resolve, reject, timer });
-    worker.postMessage({ id, operation });
+    worker.postMessage({ id, operation, companion });
   });
 }
 
@@ -190,7 +191,13 @@ function shutdown() {
 }
 if (desktopToken) {
   process.on("message", (message) => {
-    if (typeof message === "object" && message && "type" in message && message.type === "shutdown") shutdown();
+    if (closing || !message || typeof message !== "object" || !("type" in message)) return;
+    if (message.type === "shutdown") shutdown();
+    if (message.type === "companion-status" && "id" in message && Number.isSafeInteger(message.id)) {
+      const { id } = message;
+      void send(null, true).then((facts) => notify({ type: "companion-status", id, facts }),
+        () => notify({ type: "companion-status", id, facts: { ready: false } }));
+    }
   });
   process.once("disconnect", shutdown);
 }

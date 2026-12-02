@@ -1,4 +1,5 @@
 import { translate } from "/strings.js";
+import { labels as mindyLabels, translate as mindyTranslate } from "/mindy-labels.js";
 
 const api = window.codeMind;
 const screen = document.querySelector("#screen");
@@ -10,8 +11,13 @@ let renameId;
 let busy = false;
 let workspaceKey;
 let currentNotice = "";
+let mindyDestination;
+let readyFrame;
 
-const t = (message) => translate(state?.preferences?.language ?? "en", message);
+const t = (message) => {
+  const language = state?.preferences?.language ?? "en";
+  return mindyTranslate(language, translate(language, message));
+};
 const node = (tag, text, className) => {
   const element = document.createElement(tag);
   if (text !== undefined) element.textContent = text;
@@ -243,6 +249,54 @@ function renderWorkspace() {
   setWorkspaceStatus(current);
 }
 
+function companionSettings() {
+  const settings = state.companion;
+  if (!settings) return null;
+  const update = (patch) => void perform("companionSettings", patch);
+  const toggle = (key, title) => {
+    const input = node("input");
+    input.type = "checkbox";
+    input.checked = settings[key];
+    input.disabled = busy;
+    input.addEventListener("change", () => update({ [key]: input.checked }));
+    return group("label", "mindy-toggle", input, node("span", t(title)));
+  };
+  const size = select(["small", "medium", "large"].map((key) => [key, t(key)]), settings.size);
+  size.disabled = busy;
+  size.addEventListener("change", () => update({ size: size.value }));
+  const preview = node("img");
+  preview.alt = "";
+  preview.src = settings.appearance ? "/mindy-appearance.png?v=" + settings.appearance.key : "/mindy.svg";
+  const look = group("div", "mindy-preview", preview);
+  look.dataset.mode = settings.appearance?.mode ?? "default";
+  const recent = settings.recent.map((event) => {
+    const { title } = mindyLabels(state.preferences.language, event.reason, event.alerts, event.exception);
+    return group("li", "", node("span", title),
+      node("time", new Date(event.at).toLocaleTimeString(state.preferences.language, { hour: "2-digit", minute: "2-digit" })));
+  });
+  return group("section", "panel form mindy-settings",
+    group("div", "mindy-heading", node("h2", t("Desktop Companion")), toggle("enabled", "Enable Mindy")),
+    group("div", "mindy-grid", label("Character size", size), toggle("alwaysOnTop", "Always on top"),
+      toggle("bubble", "Show speech bubbles"), toggle("importantOnly", "Important notifications only"),
+      toggle("paused", "Pause notifications"), toggle("animate", "Animate character"), toggle("reducedMotion", "Reduce motion")),
+    group("div", "actions",
+      settings.enabled && button(settings.visible ? "Hide Mindy" : "Show Mindy",
+        () => void perform(settings.visible ? "companionHide" : "companionShow")),
+      button("Reset position", () => update({ resetPosition: true }), "quiet")),
+    group("div", "mindy-appearance", look, group("div", "form",
+      node("h3", t("Appearance")), node("p", t("Preview") + " · " + t(settings.appearance?.mode === "sheet" ?
+        "Custom pose sheet" : settings.appearance ? "Custom PNG" : "Default Mindy")),
+      group("div", "actions", button("Import PNG", () => void perform("companionImport", { mode: "image" })),
+        button("Import pose sheet", () => void perform("companionImport", { mode: "sheet" })),
+        settings.appearance && button("Restore default appearance", () => void perform("companionRestore"), "quiet")),
+      group("details", "", node("summary", t("PNG format")),
+        node("p", t("Use a PNG up to 8 MB and 2048 × 2048 pixels. Transparency is supported.")),
+        node("p", t("For poses, use eight equal square cells in four columns and two rows.")),
+        node("p", t("The top row shows idle, activity, review and verification. The bottom row shows violation, attention, verified and disconnected."))))),
+    group("details", "mindy-recent", node("summary", t("Recent notifications")), recent.length ? group("ol", "", ...recent) :
+      node("p", t("Notifications appear here as project status changes."))));
+}
+
 function preferences() {
   const language = select([["en", t("English")], ["ko", t("Korean")]], state.preferences.language);
   const theme = select([["dark", t("Dark")], ["light", t("Light")]], state.preferences.theme);
@@ -251,15 +305,30 @@ function preferences() {
   theme.addEventListener("change", apply);
   return group("div", "landing narrow", node("h1", t("Settings")),
     group("section", "panel form", label("Language", language), label("Theme", theme)),
+    companionSettings(),
     node("p", t("Changing projects keeps existing agent registrations bound to their own project.")),
     node("p", t("Use the workspace settings to review the scope, dependency availability, and test files before analysis.")),
     group("div", "actions", button(state.current ? "Back to workspace" : "Back to home", () => navigate(state.current ? "workspace" : "welcome")),
       button("Open local log folder", () => void perform("logs"), "quiet")));
 }
 
+function deliverMindyDestination() {
+  const frame = screen.querySelector("iframe");
+  const current = state?.current;
+  if (!mindyDestination || !current?.url || mindyDestination.projectId !== current.project.id ||
+    readyFrame !== frame) return;
+  frame.contentWindow.postMessage({ type: "codemind:mindy:route", destination: mindyDestination }, current.url);
+  mindyDestination = undefined;
+}
+
 window.addEventListener("message", (event) => {
-  if (event.data === "codemind:preferences" && state?.current?.url === event.origin &&
-    event.source === screen.querySelector("iframe")?.contentWindow) navigate("settings");
+  const frame = screen.querySelector("iframe");
+  if (state?.current?.url !== event.origin || event.source !== frame?.contentWindow) return;
+  if (event.data === "codemind:preferences") navigate("settings");
+  if (event.data === "codemind:mindy:ready") {
+    readyFrame = frame;
+    deliverMindyDestination();
+  }
 });
 
 function render() {
@@ -281,8 +350,23 @@ document.querySelector("#home").addEventListener("click", () => navigate("welcom
 document.querySelector("#documentation").addEventListener("click", () => void perform("docs"));
 document.querySelector("#settings").addEventListener("click", () => navigate("settings"));
 api.subscribe((event) => {
+  const changed = JSON.stringify(state?.companion) !== JSON.stringify(event.companion);
   state = event;
+  if (mindyDestination?.projectId !== state.current?.project.id) mindyDestination = undefined;
   if (route === "workspace") render();
+  if (route === "settings" && changed && !busy) {
+    // Keep the open preferences controls and their focus while new notifications arrive.
+    const list = screen.querySelector(".mindy-recent");
+    const next = companionSettings()?.querySelector(".mindy-recent");
+    if (list && next) list.replaceChildren(...next.childNodes);
+  }
+});
+api.onCompanionOpen((destination) => {
+  if (!destination || destination.projectId !== (state?.current?.project.id ?? null)) return;
+  if (!state.current?.url) { navigate(state.current ? "workspace" : "welcome"); return; }
+  mindyDestination = destination;
+  if (route !== "workspace") navigate("workspace");
+  deliverMindyDestination();
 });
 state = await api.request("state");
 render();

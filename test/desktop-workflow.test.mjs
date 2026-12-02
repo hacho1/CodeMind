@@ -82,7 +82,7 @@ test("Windows desktop guides the user through observed changes and tests, resume
     const heading = (name) => frame().getByRole("heading", { name, exact: true, level: 1 }).waitFor();
     async function launch() {
       app = await electron.launch({ executablePath, args, env, cwd: repo, timeout: 30_000 });
-      assert.equal(await app.evaluate(({ app }) => app.getVersion()), "0.9.0");
+      assert.equal(await app.evaluate(({ app }) => app.getVersion()), require("../package.json").version);
       win = await app.firstWindow({ timeout: 30_000 });
       win.setDefaultTimeout(24_000);
       win.on("pageerror", (error) => failures.push(error.message));

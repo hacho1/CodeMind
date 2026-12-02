@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.1 Desktop Companion
+
+- Added Mindy, a choice in desktop settings for viewing contract failures, required tests, evidence freshness, verification activity, and the published stage of Arena review.
+- Added a transparent movable window with focus-safe startup, remembered position, three sizes, notifications and reduced motion.
+- Added local import and preview for a transparent PNG or a four-by-two PNG pose sheet. Settings can restore the original cat.
+
+[Desktop Companion guide](docs/DESKTOP_COMPANION.md)
+
 ## 0.9.0 Release Candidate
 
 - Added the Define, Develop, and Verify workflow to the Windows desktop default workspace view. It opens the existing task, contract, analysis, and verification views using the selected project and contract.

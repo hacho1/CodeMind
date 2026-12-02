@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CodeMind Mindy</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/renderer.js"></script>
+</head>
+<body data-state="disconnected" data-motion="off">
+  <p id="bubble" hidden></p>
+  <div id="drag" aria-hidden="true"><i></i><i></i><i></i></div>
+  <button id="pet" type="button">
+    <span id="look">
+      <svg id="mindy" viewBox="0 0 180 154" aria-hidden="true">
+        <use href="/mindy.svg#shadow"/>
+        <g id="character">
+          <use id="tail" href="/mindy.svg#tail"/>
+          <g id="body">
+            <use href="/mindy.svg#cat"/><use id="eyes" href="/mindy.svg#eyes"/><use id="snout" href="/mindy.svg#snout"/>
+            <ellipse id="yawn" cx="90" cy="80" rx="5" ry="6" fill="#614871"/>
+          </g>
+        </g>
+      </svg>
+      <span id="raster" hidden><img id="uploaded" alt="" draggable="false"></span>
+      <svg id="accessories" viewBox="0 0 180 154" aria-hidden="true">
+        <g id="laptop" transform="translate(41 100)" stroke="#4b376b" stroke-width="2.5" stroke-linejoin="round">
+          <path d="M7 7h63l-10 29H17z" fill="#a983ef"/>
+          <path d="M15 36h49l8 4H10z" fill="#d9c3ff"/>
+          <path d="m34 15-4 6 4 6m11-12 4 6-4 6" fill="none" stroke="#fff"/>
+        </g>
+        <g id="magnifier" transform="translate(120 92)" stroke="#504172" stroke-width="4" stroke-linecap="round">
+          <circle cx="4" cy="4" r="15" fill="#b6e9ff" fill-opacity=".89"/>
+          <path d="m14 15 18 19" stroke="#7661b2" stroke-width="7"/><path d="M-5 4a9 9 0 0 1 7-9" stroke="#fff" fill="none" stroke-width="2"/>
+        </g>
+        <g id="checklist" transform="translate(121 77)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="0" y="0" width="32" height="45" rx="6" fill="#faf6ff" stroke="#5a467d" stroke-width="2.5"/>
+          <path d="m7 13 3 3 5-6m-8 16 3 3 5-6m-8 15 3 3 5-6" stroke="#20856f" stroke-width="2.1"/>
+          <path d="M19 13h7m-7 13h7m-7 12h7" stroke="#b498df" stroke-width="2.1"/>
+        </g>
+        <g id="alarm" transform="translate(136 33)">
+          <path d="M0 29-14 6a4 4 0 0 1 4-6h27a4 4 0 0 1 4 6L7 29a4 4 0 0 1-7 0z" transform="rotate(180 3.5 15)" fill="#fa8294" stroke="#672e50" stroke-width="2.5"/>
+          <path d="M4 9v8m0 5v.2" stroke="#451a35" stroke-width="3" stroke-linecap="round"/>
+        </g>
+        <g id="question" transform="translate(138 34)" stroke-linecap="round">
+          <circle r="14" fill="#ffdc89" stroke="#734b38" stroke-width="2"/>
+          <path d="M-5-3c0-7 11-7 11-1 0 4-6 3-6 7m0 4v.2" fill="none" stroke="#654633" stroke-width="2.4"/>
+        </g>
+        <g id="stars" fill="#ffdb84" stroke="#9f6571" stroke-width="1.8" stroke-linejoin="round">
+          <path d="m32 47 3 8 8 3-8 3-3 8-3-8-8-3 8-3zm116-25 4 10 10 4-10 4-4 10-4-10-10-4 10-4z"/>
+        </g>
+        <g id="offline" stroke="#b0a2d3" stroke-width="2.5" fill="none" stroke-linecap="round">
+          <path d="M132 34q12-8 24 0m-20 5q8-5 16 0m-12 5q4-3 8 0m-4 4v1m-13-18 26 23"/>
+        </g>
+      </svg>
+    </span>
+    <span id="status" role="status"><i aria-hidden="true"></i><span></span></span>
+  </button>
+</body>
+</html>

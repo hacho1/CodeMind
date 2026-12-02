@@ -49,6 +49,15 @@ export class Arena {
     this.#contracts = contracts;
   }
   get #store() { return this.#collaboration.store; }
+  companionStatus(stamp: { projectId: string; contractId: string; contractRevision: number; reportId: string | null; fingerprint: string | null; scope: string }) {
+    const { items } = this.#store.list<Head>("arena", { limit: 20 });
+    const row = items.find((item) => !terminal(item.status) && (item.revealedAt || item.waitUntil > Date.now()) &&
+      item.projectId === stamp.projectId && item.stamp.contractId === stamp.contractId &&
+      item.stamp.contractRevision === stamp.contractRevision && item.stamp.reportId === stamp.reportId &&
+      item.stamp.fingerprint === stamp.fingerprint && item.stamp.scope === stamp.scope);
+    // Only the phase is used. Participant submissions, findings, and responses are never read here.
+    return row ? { id: row.id, phase: row.revealedAt ? "published" : "waiting" } : null;
+  }
   #row(id: string) { return this.#store.get<Head>("arena", id); }
   #packet(row: Row) {
     const stored = this.#store.get<PacketRow>("arena-packet", row.packetId);

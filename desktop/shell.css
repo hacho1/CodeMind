@@ -98,3 +98,17 @@ iframe { display: block; width: 100%; min-height: 380px; flex: 1; border: 0; }
   .project-row .actions { padding-left: 48px; width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; } }
+.mindy-settings h2, .mindy-settings h3, .mindy-settings p { margin: 0; }
+.mindy-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .65rem; }
+.mindy-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .65rem 1rem; align-items: center; }
+.mindy-settings .mindy-toggle { display: flex; align-items: center; gap: .55rem; white-space: normal; }
+.mindy-toggle input { width: 1rem; height: 1rem; accent-color: #9779e5; padding: 0; }
+.mindy-appearance { display: grid; grid-template-columns: 94px minmax(0, 1fr); align-items: start; gap: 1rem; }
+.mindy-preview { position: relative; overflow: hidden; width: 94px; height: 94px; border: 1px solid #aa8de35e; border-radius: 12px; background: #a890db26; }
+.mindy-preview img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.mindy-preview[data-mode="sheet"] img { position: absolute; width: 400%; height: 200%; max-width: none; }
+.mindy-settings details p { margin-top: .48rem; }
+.mindy-settings summary { cursor: pointer; font-weight: 600; }
+.mindy-recent ol { padding-inline-start: 1.5rem; margin-bottom: 0; }
+.mindy-recent li { padding: .3rem 0; }
+.mindy-recent time { margin-inline-start: .7rem; opacity: .74; font-variant-numeric: tabular-nums; }

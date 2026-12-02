@@ -27,6 +27,7 @@ import { completeArenaDemo, prepareArenaDemo } from "./arena-demo.ts";
 import { arenaReport, revisionInstructions } from "./arena-report.ts";
 import { Verification, verificationDecision, verificationReport, verificationSelect } from "./verification.ts";
 import { GuidedDemo, demoAction } from "./guided-demo.ts";
+import { companionObserver } from "./companion-observation.ts";
 
 if (!parentPort) throw new Error("CodeMind dashboard needs an analysis worker.");
 const channel = parentPort;
@@ -86,6 +87,7 @@ const collaboration = new Collaboration(workspace);
 const contracts = new Contracts(workspace, () => collaboration.store, approved);
 const arena = new Arena(workspace, collaboration, contracts);
 const unified = new Verification(contracts, arena);
+const observeCompanion = companionObserver(workspace, contracts, unified, arena);
 const guidedDemo = demo && desktop ? new GuidedDemo(workspace.root, contracts, unified) : null;
 if (demo && workspace.current) {
   try { seedDemo(workspace.root, collaboration); }
@@ -322,7 +324,10 @@ async function dispatch(value: unknown) {
   }
 }
 const inFlight = new Set<Promise<void>>();
-channel.on("message", async ({ id, operation, control }) => {
+const statusActions = new Set(["baseline", "verify", "rules_save", "guided_demo_action", "contract_save", "contract_approve", "contract_decision",
+  "contract_validate", "contract_review", "contract_demo", "arena_create", "arena_decide", "arena_participant_outcome", "arena_demo",
+  "collab_start", "collab_progress", "collab_finish"]);
+channel.on("message", async ({ id, operation, control, companion }) => {
   if (closing.signal.aborted) return;
   if (control === "shutdown") {
     closing.abort();
@@ -336,11 +341,14 @@ channel.on("message", async ({ id, operation, control }) => {
     try { workspace.refresh(); } catch { /* The progress channel carries paused and failed states. */ }
     return;
   }
-  const request = dispatch(operation).then(
+  const changed = desktop && statusActions.has(operation?.name);
+  const request = (desktop && companion ? Promise.resolve().then(() => observeCompanion(verifying, baselineInfo?.at)) : dispatch(operation)).then(
     (data) => { if (!closing.signal.aborted) channel.postMessage({ id, data }); },
     (error) => { if (!closing.signal.aborted) channel.postMessage({ id, error: error instanceof Error ? error.message : String(error) }); },
   );
   inFlight.add(request);
+  if (changed) channel.postMessage({ companionDirty: true });
   await request;
+  if (changed && !closing.signal.aborted) channel.postMessage({ companionDirty: true });
   inFlight.delete(request);
 });

@@ -9,6 +9,7 @@ import { containsSecret } from "./redaction.ts";
 import { contentHash } from "./relations.ts";
 import { requirementCoverage, safePath, type Gap, type GapPriority, type SnapshotStamp, type VerificationInputs } from "./verification-coverage.ts";
 import { changeSignals, reviewSignals, type ReviewInput } from "./verification-signals.ts";
+import type { IndexState } from "./workspace.ts";
 
 const gapId = z.string().regex(/^[a-f0-9]{32}$/);
 const fingerprint = z.string().regex(/^[a-f0-9]{64}$/);
@@ -142,6 +143,29 @@ export class Verification {
   constructor(contracts: Contracts, arena: Arena) {
     this.#contracts = contracts;
     this.#arena = arena;
+  }
+
+  companionStatus(id: string, revision: number, index: IndexState) {
+    const input = this.#contracts.verificationInputs(id, revision, index);
+    const stamp = stampOf(input);
+    const current = Boolean(input.observation && this.#contracts.verificationStillCurrent(input, index));
+    if (!current) return { stamp: { ...stamp, fingerprint: null }, running: input.busy, stale: true,
+      failed: 0, boundaryFailed: false, missingTests: 0, manual: 0, verified: false, accepted: false, exception: false };
+    // A matching failure remains visible while another verification runs.
+    const { rows, gaps } = requirementCoverage({ ...input, busy: false, fresh: input.sourceMatches }, stamp);
+    const required = rows.filter((row) => row.required);
+    const accepted = input.sourceMatches && input.row.accepted?.reportId === stamp.reportId ? input.row.accepted : null;
+    const prior = input.sourceMatches ? this.#contracts.store.verificationState<State>(viewKey(stamp)) : null;
+    const gapException = prior && sameStamp(prior.stamp, stamp) && prior.gaps.some((gap) =>
+      gap.status === "accepted-exception" && gap.required && sameStamp(gap.stamp, stamp));
+    return { stamp, running: input.busy,
+      stale: Boolean(input.previous || input.report && !input.sourceMatches || input.observation?.index.snapshot.branch !== input.base.git.branch),
+      failed: required.filter((row) => row.status === "failed").length,
+      boundaryFailed: required.some((row) => row.implicit && row.status === "failed"),
+      missingTests: gaps.filter((gap) => gap.kind === "test-not-run" && gap.required).length,
+      manual: required.filter((row) => row.status === "manual-review").length,
+      verified: input.fresh && required.some((row) => !row.implicit) && required.every((row) => row.status === "passed" || row.status === "not-applicable"),
+      accepted: Boolean(accepted && !accepted.exception), exception: Boolean(accepted?.exception || gapException) };
   }
 
   #scan(selection: Omit<Select, "revision"> & { revision?: number }, signals: boolean,

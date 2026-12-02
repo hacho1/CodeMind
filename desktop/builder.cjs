@@ -10,7 +10,7 @@ module.exports = {
   electronDist: dirname(require("electron")),
   asar: false,
   directories: { output: join("release", version) },
-  files: ["desktop/main.cjs", "desktop/preload.cjs", "desktop/projects.cjs", "desktop/demo/**",
+  files: ["desktop/main.cjs", "desktop/preload.cjs", "desktop/projects.cjs", "desktop/demo/**", "desktop/companion/**",
     "desktop/index.html", "desktop/shell.css", "desktop/renderer.js", "desktop/strings.js",
     "dist/**", "web/**", "schemas/**", "package.json", "THIRD_PARTY_NOTICES",
     "!**/*.map"],

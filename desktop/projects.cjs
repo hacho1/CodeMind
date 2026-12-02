@@ -1,6 +1,7 @@
 const { createHash, randomUUID } = require("node:crypto");
 const { lstat, mkdir, readFile, readdir, realpath, rename, stat, unlink, writeFile } = require("node:fs/promises");
 const { basename, isAbsolute, join, relative, sep } = require("node:path");
+const { normalSettings } = require("./companion/state.cjs");
 
 const ignored = new Set([".git", ".codemind", ".local", ".codemind-bench", "node_modules", "dist", "coverage", ".next", ".turbo", ".cache"]);
 const configName = /^(?:tsconfig(?:\.[\w.-]+)?|jsconfig)\.json$/i;
@@ -91,7 +92,7 @@ class Registry {
   constructor(directory) {
     this.directory = directory;
     this.path = join(directory, "workspaces.json");
-    this.data = { version: 1, projects: [], preferences: { language: "en", theme: "dark" } };
+    this.data = { version: 1, projects: [], preferences: { language: "en", theme: "dark" }, companion: normalSettings() };
   }
 
   async load() {
@@ -104,6 +105,7 @@ class Registry {
         isAbsolute(p.root) && typeof p.name === "string" && p.name.length <= 90 && Number.isFinite(p.opened)).map((p) =>
         ({ id: p.id, root: p.root, name: p.name, opened: p.opened, favorite: !!p.favorite, demo: !!p.demo, settings: projectSettings(p.settings) }));
       this.data.preferences = this.preferences(saved.preferences ?? {});
+      this.data.companion = normalSettings(saved.companion);
     } catch {
       // Keep an unreadable registry available for recovery when the next setting is saved.
       const backup = this.path + ".unreadable-" + randomUUID();

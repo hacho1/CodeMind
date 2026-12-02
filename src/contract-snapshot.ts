@@ -91,8 +91,7 @@ function scanFiles(workspace: Workspace): FileManifest {
   return { files: Object.fromEntries(rows), holes, holeCount, sensitive, limited, hash };
 }
 
-export function observeContract(workspace: Workspace): ContractObservation {
-  const index = workspace.refresh();
+export function observeContract(workspace: Workspace, index = workspace.refresh()): ContractObservation {
   const manifest = scanFiles(workspace);
   const scope = workspace.scopeKey ?? "default";
   const fingerprint = contentHash(JSON.stringify([scope, index.snapshot.fingerprint, manifest.hash,

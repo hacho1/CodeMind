@@ -8,5 +8,6 @@ if (process.isMainFrame) {
       return reply.value;
     },
     subscribe: (callback) => ipcRenderer.on("codemind:state", (_event, state) => callback(state)),
+    onCompanionOpen: (callback) => ipcRenderer.on("codemind:companion-open", (_event, route) => callback(route)),
   });
 }

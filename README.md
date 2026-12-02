@@ -16,7 +16,9 @@ CodeMind is a Windows desktop workspace for defining what a coding agent may cha
 
 The Windows x64 package targets Windows 10/11. The release build has been exercised on Windows 11. It includes Node.js for analysis and MCP. Git enables branch, diff, and commit context. Static analysis and the bundled demo work without Git.
 
-Run `CodeMind-0.9.0-Setup-x64.exe` from the prepared release candidate. Launch **CodeMind** from Start and choose **Open Project** or **Try Demo**. In the Inventory walkthrough you can apply a TypeScript edit, see a missing test, approve its execution, and review the outcome without connecting an agent. [Installation](docs/INSTALLATION.md) · [Quick start](docs/QUICKSTART.md) · [Demo guide](docs/DEMO_GUIDE.md)
+Run `CodeMind-0.9.1-Setup-x64.exe` from the prepared package. Launch **CodeMind** from Start and choose **Open Project** or **Try Demo**. In the Inventory walkthrough you can apply a TypeScript edit, see a missing test, approve its execution, and review the outcome without connecting an agent. [Installation](docs/INSTALLATION.md) · [Quick start](docs/QUICKSTART.md) · [Demo guide](docs/DEMO_GUIDE.md)
+
+To see the current status on your desktop, enable **Mindy** in **Settings → Desktop Companion**. Import a transparent PNG or a pose sheet to use your own character. [Desktop Companion guide](docs/DESKTOP_COMPANION.md) · [0.9.1 validation](docs/0.9.1_VALIDATION.md)
 
 ![CodeMind 0.9 Unified Verification showing a required Inventory test awaiting execution](docs/images/codemind-0.9-verification.png)
 

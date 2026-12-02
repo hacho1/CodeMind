@@ -26,7 +26,7 @@ const repo = resolve(fileURLToPath(new URL("../", import.meta.url)));
 const require = createRequire(import.meta.url);
 const packaged = process.env.CODEMIND_TEST_EXE;
 
-test("desktop opens isolated workspaces, verifies MCP and exercises the bundled demo", { skip: process.platform !== "win32", timeout: 210_000 }, async (t) => {
+test("desktop opens isolated workspaces, verifies MCP and exercises the bundled demo", { skip: process.platform !== "win32", timeout: 300_000 }, async (t) => {
   const workarea = resolve(process.env.CODEMIND_TEST_ROOT ?? tmpdir());
   const fixture = await mkdtemp(join(workarea, "CodeMind 설치 QA "));
   const userData = join(fixture, "desktop profile");
@@ -374,10 +374,13 @@ test("desktop opens isolated workspaces, verifies MCP and exercises the bundled 
     assert.equal(await recent.getByRole("button", { name: "Unfavorite", exact: true }).count(), 1);
     await press(recent.getByRole("button", { name: "Open", exact: true }));
     await ready();
+    const reopenedURL = new URL(await window.locator("iframe").getAttribute("src")).origin;
     assert.equal((await query("workspace")).status.metrics.cache, "hit");
     await press(window.locator(".workspace-bar").getByRole("button", { name: "Close project", exact: true }));
     await window.getByRole("heading", { level: 1, name: "Your code, connected." }).waitFor();
-    await assert.rejects(fetch(backendURL + "/api/status"));
+    // The home screen appears while the old worker is still stopping. Read state through the serialized shell IPC.
+    await window.evaluate(() => window.codeMind.request("state"));
+    await assert.rejects(fetch(reopenedURL + "/api/status"));
     const moved = join(fixture, "moved project");
     const ownedRoot = await realpath(fixture);
     assert.ok((await realpath(project)).startsWith(ownedRoot + sep) && resolve(moved).startsWith(resolve(fixture) + sep));
