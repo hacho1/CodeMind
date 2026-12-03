@@ -1,13 +1,13 @@
 # 유사 개발 도구 비교
 
-2026년 12월 1일 공식 저장소와 문서를 기준으로 확인했다. 아래의 미확인은 해당 범위의 근거를 찾지 못한 항목이다. 실행 성능의 비교는 수행 범위에 포함하지 않았다.
+2026년 12월 3일에 확인한 각 프로젝트의 공식 문서를 기준으로 주요 사용 흐름을 비교했다. 동일 조건의 성능이나 사용성 비교는 수행하지 않았다.
 
-| 도구 | 지원 언어와 실행 | 코드 관계 및 영향 | 규칙과 변경 검증 | 에이전트와 사용 방식 |
-| --- | --- | --- | --- | --- |
-| CodeMind 0.4.1 | TypeScript 주력, JavaScript 실험 지원. 로컬 STDIO와 Windows 우선 대시보드 | 실제 설정을 읽는 TypeScript 컴파일러, 심볼·모듈 관계, 근거 기반 영향 순위 | 사용자가 선언한 계층·순환·보호 경로와 기준점 전후 상태, 승인한 테스트 | 도구 프로필, 프로젝트 SQLite 기억·작업·인수인계. 별도 Codex 세션의 변경까지 확인. Claude Code와 Antigravity 모델 수신은 차단 상태 |
-| GitNexus | TypeScript·JavaScript, Java, C#과 다수 언어. 로컬 CLI 및 인덱스. 언어별 범위 상이 | 호출·실행 흐름·의존 관계, `impact`, Git diff의 `detect_changes` | Git 변경 영향 조회 지원. CodeMind와 같은 사용자 계층 정책·승인 테스트 비교는 미확인 | MCP와 편집기 설정, 로컬 공유 서버, 웹 UI. 구조화 작업 수락은 미확인. [공식 저장소](https://github.com/abhigyanpatwari/GitNexus) |
-| CodeGraphContext | TypeScript·JavaScript, Python, Java, C# 등. 로컬 CLI와 여러 그래프 DB. 언어·인덱서별 범위 상이 | 호출·상속·콜 체인 조회, 감시 갱신. Git diff의 영향 지표는 미확인 | 사용자 규칙의 기준점 비교와 승인 테스트 연동은 미확인 | CLI 설정 마법사와 MCP. 프로젝트 작업 소유권과 인수인계 수락은 미확인. [공식 저장소](https://github.com/CodeGraphContext/CodeGraphContext) |
-| dependency-cruiser | JavaScript·TypeScript와 프런트엔드 모듈 형식. 로컬 CLI | 모듈 그래프, import 탐색과 시각화 | 사용자 정의 의존 규칙, 순환·레이어 제약 검증, CI 실행. 심볼 단위 영향과 작업 기준점 상태는 미확인 | 설정 파일과 검증 CLI. 공유 작업·인수인계는 미확인. [공식 저장소](https://github.com/sverweij/dependency-cruiser) |
-| Beads | 언어 독립 작업 데이터. 로컬 CLI와 Dolt 기반 저장 및 동기화 | 코드 심볼과 영향 분석은 미확인. 작업 차단 및 의존 상태를 관리 | 코드 규칙 검증과 테스트 근거 연동은 미확인 | 에이전트에 새 작업과 이어갈 상태를 제공하는 영속 작업 그래프. CLI에서 초기화하고 작업 상태를 읽고 갱신한다. [공식 저장소](https://github.com/gastownhall/beads) |
+| 도구 | 문서에 나오는 사용 흐름 | 비교 관점 |
+| --- | --- | --- |
+| GitNexus | 로컬 CLI로 여러 언어의 코드 그래프를 구축한다. MCP에서 심볼 맥락, 변경 영향과 Git diff의 영향 범위를 확인하며 공유 서버와 웹 인터페이스도 제공한다. | 임팩트 분석과 코드 탐색. [공식 저장소](https://github.com/abhigyanpatwari/GitNexus) |
+| CodeGraphContext | CLI에서 저장소를 인덱싱하고 MCP와 여러 그래프 저장소를 설정한다. 호출·의존 관계, 콜 체인, 파일 변경 감시와 다중 언어를 지원한다. | MCP를 통한 코드 관계 조회와 분석 환경 구성. [공식 저장소](https://github.com/CodeGraphContext/CodeGraphContext) |
+| dependency-cruiser | JavaScript·TypeScript 프로젝트의 모듈 의존 그래프를 생성한다. 사용자 규칙으로 금지된 의존성과 순환을 검사하고 CLI 또는 CI에서 실행한다. | 구조 정책을 코드에 적용하고 위반을 재현 가능한 방식으로 확인. [공식 저장소](https://github.com/sverweij/dependency-cruiser) |
+| Beads | CLI와 Dolt로 에이전트의 작업, 의존성, 차단 상태와 이어서 작업할 내용을 저장한다. | 영속적인 작업 관리와 인수인계. [공식 저장소](https://github.com/gastownhall/beads) |
+| CodeMind 1.0 | Windows 데스크톱에서 승인한 계약의 변경 범위와 보호 조건을 코드·아키텍처·실행된 테스트에 연결한다. 미실행과 오래된 근거를 드러내고 판단을 기록한다. 선택한 Arena 독립 검토는 공개 후 같은 계약에서 확인할 수 있다. | 한 변경 요청의 승인, 실제 관측, 검증 누락 확인 및 최종 판단을 잇는 흐름. [제품 검증](1.0_VALIDATION.md) |
 
-CodeMind에서는 사용자가 작성한 규칙을 작업 전에 함께 읽고, 해당 변경에서 새 위반과 해결된 위반을 확인한 뒤 검증 근거와 남은 요구사항을 다음 세션에 전달한다. 발표에서는 이 흐름을 Code Intelligence, Architecture Guardian, Shared Memory, Agent Handoff의 한 시나리오로 보여줄 수 있다. 여러 공급자 간 실제 인수인계와 모델의 수정 누락 감소는 추가 근거가 필요하다. [CodeMind 검증 결과](0.4.1_VALIDATION.md)
+발표에서는 보호할 가격 계산과 허용한 UI 범위를 먼저 승인한 뒤, 실제 수정, 필수 테스트 미실행, 실행 승인, 사용자 판단을 같은 계약에서 보여 준다. 위 표는 타 제품의 승인, 리뷰, 설치 경험을 시험한 결과나 개별 기능의 부재를 판단하는 근거로 사용하지 않는다.

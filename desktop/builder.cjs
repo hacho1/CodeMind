@@ -1,12 +1,12 @@
 const { dirname, join } = require("node:path");
 const { rm } = require("node:fs/promises");
-const version = require("../package.json").version;
+const { version, devDependencies } = require("../package.json");
 const artifact = (kind) => "CodeMind-" + version + "-" + kind + "-x64." + "$" + "{ext}";
 
 module.exports = {
   appId: "dev.codemind.desktop",
   productName: "CodeMind",
-  electronVersion: "45.5.0",
+  electronVersion: devDependencies.electron,
   electronDist: dirname(require("electron")),
   asar: false,
   directories: { output: join("release", version) },

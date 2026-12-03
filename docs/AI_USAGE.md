@@ -26,6 +26,10 @@ Codex로 안내형 작업 흐름, 데모와 통합 검증 개선을 구현했다
 
 Codex와 Codebase Memory로 상태 전달 경계를 확인하고 Playwright로 격리된 Electron 창을 실행해 연결을 확인했다. 기본 고양이 SVG는 이 저장소에서 제작했다. 사용자 PNG는 로컬에서 처리한다. 테스트 도구의 Arena 데이터는 자동화 시험에서 생성한 합성 제출이다.
 
+## 1.0 안정화와 제출 준비
+
+Codex로 Windows 회귀 하네스, 배포 의존성 업데이트, 검증 및 제출 문안을 준비했다. Codebase Memory로 Companion과 검증 경로를 확인하고 소스를 직접 읽었다. Playwright는 실제 Electron 화면과 관리 데모를 실행한다. 공식 대회 규정, 업스트림 릴리스 및 감사 권고를 확인했다. 시연 영상은 Windows System.Speech의 로컬 Microsoft Zira Desktop 내레이션과 FFmpeg로 편집했다. 1.0에서는 과거 실험을 다시 채점하거나 모델 성능 실험을 추가로 실행하지 않았다. [1.0 검증](1.0_VALIDATION.md)
+
 ## 직접 의존성
 
 | 패키지 | 버전 | 용도 | 라이선스 |
@@ -38,7 +42,7 @@ Codex와 Codebase Memory로 상태 전달 경계를 확인하고 Playwright로 �
 | `yaml` | 2.9.1 | pnpm 워크스페이스 YAML 파싱 | ISC |
 | `@types/node` | 24.19.4 | Node 타입 정보 | MIT |
 | `playwright-core` | 1.65.1 | 헤드리스 UI 검증 | Apache-2.0 |
-| `electron` | 45.5.0 | 데스크톱 셸 | MIT |
+| `electron` | 45.6.0 | 데스크톱 셸 | MIT |
 | `electron-builder` | 26.18.0 | NSIS 설치 프로그램, ZIP | MIT |
 
 버전은 설치된 패키지와 `package-lock.json`에서 확인했다. 라이선스 표는 각 패키지의 메타데이터를 기준으로 한다. [TypeScript](https://github.com/microsoft/TypeScript) · [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) · [Zod](https://github.com/colinhacks/zod) · [YAML](https://github.com/eemeli/yaml) · [DefinitelyTyped](https://github.com/DefinitelyTyped/DefinitelyTyped) · [Playwright](https://github.com/microsoft/playwright)

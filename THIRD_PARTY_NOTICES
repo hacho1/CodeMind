@@ -1,8 +1,8 @@
-CodeMind 0.9.1 third-party notices
+CodeMind 1.0.0 third-party notices
 
-Electron and Chromium are distributed with LICENSE.electron.txt and
+Electron 45.6.0 and Chromium are distributed with LICENSE.electron.txt and
 LICENSES.chromium.html alongside the application executable. The bundled Node.js
-24 runtime license and included third-party notices are in resources/runtime/LICENSE.Node.txt.
+24.23.0 runtime license and included third-party notices are in resources/runtime/LICENSE.Node.txt.
 
 The compiled engine retains the license files distributed by its npm dependencies
 in resources/app/node_modules. Direct dependencies are TypeScript (Apache-2.0),
@@ -18,3 +18,5 @@ Mindy's bundled SVG at desktop/companion/assets/mindy.svg was created for this
 repository. It contains no third-party character artwork. Its redistribution
 follows CodeMind's first-party rights. A user's custom PNG stays in the local
 profile and is absent from distributed CodeMind packages.
+The bundled Inventory demo is under desktop/demo. Its redistribution follows
+CodeMind's first-party rights. These notices do not license user-imported artwork.

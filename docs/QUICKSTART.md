@@ -6,4 +6,4 @@
 4. In **Develop**, copy the instructions for the coding agent. Use **Live Changes** to see observed edits and **Impact Analysis** to inspect relationships. To connect an agent, review its project registration in **Agent Hub**, run **Verify local MCP**, and open a trusted project session in that agent.
 5. In **Verify**, open **Unified Verification**. Inspect blocking items, choose any test plan you want to authorize, and check the evidence after it runs. Open **Change Contract** to record your judgment. Arena is available for independent review when needed.
 
-Graph exploration and rule checks remain available in the sidebar. See the [user guide](USER_GUIDE.md) for workspace settings and collaboration and [installation](INSTALLATION.md) for setup and removal.
+Graph exploration and rule checks remain available in the sidebar. Mindy is optional and stays off on a fresh profile. See the [user guide](USER_GUIDE.md) for workspace settings and collaboration and [installation](INSTALLATION.md) for setup and removal.

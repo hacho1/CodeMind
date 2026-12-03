@@ -118,9 +118,13 @@ test("Mindy uses real Inventory evidence, restricted windows and restart-safe us
       await delay(2600);
       return sample();
     }
-    async function installPng(name, mode) {
+    async function selectPng(name) {
       const source = join(profile, name);
       await app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }); }, source);
+      return source;
+    }
+    async function installPng(name, mode) {
+      const source = await selectPng(name);
       await shell(mode === "sheet" ? "Import pose sheet" : "Import PNG");
       return source;
     }
@@ -167,22 +171,28 @@ test("Mindy uses real Inventory evidence, restricted windows and restart-safe us
       await change("Animate character");
 
       const colors = await app.evaluate(({ nativeImage }) => {
-        const encode = (width, height, sheet) => {
+        const encode = (width, height, sheet, opaque = false) => {
           const pixels = Buffer.alloc(width * height * 4);
           for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
             const localX = x % 32, localY = y % 32;
             const cell = sheet ? Math.floor(x / 32) + 4 * Math.floor(y / 32) : 0;
             const p = (y * width + x) * 4;
-            if (localX < 3 || localX > 28 || localY < 3 || localY > 28) continue;
+            if (!opaque && (localX < 3 || localX > 28 || localY < 3 || localY > 28)) continue;
             pixels.set([210 - cell * 16, 41 + cell * 25, 104 + cell * 20, 255], p);
           }
           return nativeImage.createFromBitmap(pixels, { width, height, scaleFactor: 1 }).toPNG().toString("base64");
         };
-        return { png: encode(32, 32, false), sheet: encode(128, 64, true) };
+        return { png: encode(32, 32, false), opaque: encode(48, 32, false, true), sheet: encode(128, 64, true),
+          wrongRatio: encode(128, 96, false), smallCells: encode(32, 16, false) };
       });
-      await writeFile(join(profile, "portrait.png"), Buffer.from(colors.png, "base64"));
-      await writeFile(join(profile, "poses.png"), Buffer.from(colors.sheet, "base64"));
+      const original = Buffer.from(colors.png, "base64");
+      const sheet = Buffer.from(colors.sheet, "base64");
+      await writeFile(join(profile, "portrait.png"), original);
+      await writeFile(join(profile, "opaque.png"), Buffer.from(colors.opaque, "base64"));
+      await writeFile(join(profile, "poses.png"), sheet);
       await writeFile(join(profile, "rejected.png"), "<svg xmlns='http://www.w3.org/2000/svg'/>");
+      await installPng("opaque.png", "image");
+      await until(() => pet.locator("#uploaded").evaluate((image) => image.naturalWidth === 48), "The opaque PNG did not reach Mindy");
       await installPng("portrait.png", "image");
       await win.locator(".mindy-preview[data-mode=image] img").waitFor();
       await until(() => pet.locator("#uploaded").evaluate((image) => image.naturalWidth === 32), "The imported PNG did not reach Mindy");
@@ -190,10 +200,28 @@ test("Mindy uses real Inventory evidence, restricted windows and restart-safe us
       await installPng("rejected.png", "image");
       await win.getByText("Choose a valid PNG up to 8 MB and 2048 × 2048 pixels.", { exact: true }).first().waitFor();
       assert.deepEqual((await registry()).companion.appearance, portrait);
+      const oversizedPixels = Buffer.from(original.subarray(0, 33));
+      oversizedPixels.writeUInt32BE(2049, 16);
+      const invalid = [
+        ["corrupt.png", original.subarray(0, 33), "image", /Choose a valid PNG/],
+        ["wrong-ratio.png", Buffer.from(colors.wrongRatio, "base64"), "sheet", /eight equal square cells/],
+        ["small-cells.png", Buffer.from(colors.smallCells, "base64"), "sheet", /eight equal square cells/],
+        ["oversized-file.png", Buffer.concat([original, Buffer.alloc(8 * 1024 * 1024)]), "image", /Choose a valid PNG/],
+        ["oversized-image.png", oversizedPixels, "image", /Choose a valid PNG/],
+        ["unavailable.png", null, "image", /Choose a valid PNG/],
+      ];
+      for (const [name, data, mode, expected] of invalid) {
+        if (data) await writeFile(join(profile, name), data);
+        await selectPng(name);
+        await assert.rejects(win.evaluate((mode) => window.codeMind.request("companionImport", { mode }), mode), expected, name);
+        assert.deepEqual((await registry()).companion.appearance, portrait, name);
+      }
+      assert.deepEqual(await readFile(join(profile, "portrait.png")), original);
       await installPng("poses.png", "sheet");
       await win.locator(".mindy-preview[data-mode=sheet] img").waitFor();
       await until(() => pet.locator("#uploaded").evaluate((image) => image.naturalWidth === 128), "The imported sheet did not reach Mindy");
       await screenshot(app, mainHost, "mindy-custom-settings");
+      assert.deepEqual(await readFile(join(profile, "poses.png")), sheet);
       await shell("Restore default appearance");
       await pet.locator("#raster").waitFor({ state: "hidden" });
       assert.equal((await registry()).companion.appearance, null);
@@ -362,7 +390,8 @@ test("Mindy uses real Inventory evidence, restricted windows and restart-safe us
       await shell("Back to home");
       assert.equal(await win.getByRole("button", { name: "Try Demo" }).count(), 1);
       t.diagnostic(JSON.stringify({ packaged: Boolean(packaged), displays: config.screens, testCases: 3, privateArenaClaimsExposed: 0,
-        observedTestUpdateMs: updateDelayMs, workerStarts: 1, beforeShutdownWindows: beforeShutdown.windowCount, metrics }));
+        imageFixtures: { accepted: 3, rejected: invalid.length + 1 }, observedTestUpdateMs: updateDelayMs,
+        workerStarts: 1, beforeShutdownWindows: beforeShutdown.windowCount, metrics }));
     } finally {
       await app?.close().catch(() => {});
       await rm(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 125 }).catch(() => {});

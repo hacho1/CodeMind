@@ -1,6 +1,6 @@
 # Desktop Companion · Mindy
 
-Mindy is CodeMind’s optional desktop status window. It reads the selected workspace’s current contract, verification, review, and task status. It starts disabled in a new profile and in an upgraded 0.9.0 profile.
+Mindy is CodeMind’s optional desktop status window. It reads the selected workspace’s current contract, verification, review, and task status. It starts disabled in a new profile and in an upgraded 0.9.0 profile. The 0.9.1 profile already has a companion preference that CodeMind reads on upgrade.
 
 ## Enable and customize
 
@@ -13,7 +13,7 @@ Open **Settings → Desktop Companion → Enable Mindy**. Choose the window size
 
 Use a file of up to 8 MB and 2048 × 2048 pixels. The first row of the sheet is **Idle**, **Working**, **Reviewing**, **Verifying**. The second row is **Violation**, **Attention**, **Verified**, **Disconnected**. The preview shows the idle cell. Mindy selects the matching cell as the project status changes.
 
-The file chooser opens from the CodeMind settings. CodeMind saves a re-encoded copy in the local user profile and restores it after restart. It uses the original alpha channel where provided. It accepts PNG raster pixels and discards original metadata. **Restore default appearance** restores the original cream-and-lavender cat. The original imported file remains yours.
+The file chooser opens from CodeMind settings. CodeMind saves a re-encoded copy in the local user profile and restores it after restart. Both transparent and opaque PNGs are supported. The app checks the size and PNG header before decoding and discards original metadata from the saved copy. **Restore default appearance** restores the original cream-and-lavender cat. Your original file stays unchanged. Imported art stays local. Obtain any rights needed before sharing the artwork publicly.
 
 ## Read the status
 
@@ -34,7 +34,7 @@ Mindy preserves an observed failure when you accept an exception and when anothe
 
 Drag the handle with three dots to move Mindy. Select the character or status to bring CodeMind to the corresponding view. A double-click also opens the view. The context menu offers quick access to settings and **Hide Mindy**. Use **Show Mindy** from Settings to restore it the same session. Closing CodeMind also closes Mindy.
 
-The original cat blinks, sways its tail, and dozes in Idle. It types during activity, uses a magnifier in review, and checks a list during verification. Violations and verified results play a short reaction when the state changes. Reduced motion uses the stable pose. Imported sheets select one static pose per state and can participate in the general window’s reaction motion.
+The original cat blinks, sways its tail, and dozes in Idle. It types during activity, uses a magnifier in review, and checks a list during verification. Violations and verified results play a short reaction when the state changes. Reduced motion uses the stable pose. Imported sheets select one static pose per state and can participate in the general window’s reaction motion. Hiding Mindy closes its companion renderer for the session. The detection and test limits are in [1.0 validation](1.0_VALIDATION.md).
 
 ## 로컬 사용 안내
 

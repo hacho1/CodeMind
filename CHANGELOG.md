@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0
+
+- Stabilized the existing Windows workflow for approving, developing and verifying changes. Retained the managed Inventory walkthrough, optional Arena review, and optional Mindy companion.
+- Updated Electron to 45.6.0 and the bundled Node runtime to 24.23.0. The build verifies the runtime and matching license file. Updated affected build-only `minimatch` versions to address the pending audit advisories.
+- Expanded real Electron tests for supported Mindy PNGs, malformed images, dimensions, file limits, and preservation of the previous appearance.
+- Prepared Windows x64 distributions, release notes, installation guidance and GenHacks submission materials. See the validation report for observed results and environment limits.
+
+[Release notes](docs/1.0_RELEASE_NOTES.md) · [1.0 validation](docs/1.0_VALIDATION.md)
+
 ## 0.9.1 Desktop Companion
 
 - Added Mindy, a choice in desktop settings for viewing contract failures, required tests, evidence freshness, verification activity, and the published stage of Arena review.
