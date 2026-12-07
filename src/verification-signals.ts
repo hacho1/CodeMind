@@ -12,7 +12,7 @@ export function changeSignals(input: VerificationInputs, stamp: SnapshotStamp, c
   const { observation, base, spec, busy } = input;
   const gaps: Gap[] = [];
   if (!observation || busy || observation.index.snapshot.branch !== base.git.branch) {
-    return { gaps, changes: [], changeCount: null, omitted: 0, architecture: null };
+    return { gaps, changes: [], changeCount: null, omitted: 0, architecture: null, architectureIds: [] };
   }
   const { graph } = observation.index;
   const changes = changedContractFiles(base.manifest, observation.manifest).filter(({ path, from }) => safePath(path) && (!from || safePath(from)));
@@ -100,7 +100,8 @@ export function changeSignals(input: VerificationInputs, stamp: SnapshotStamp, c
   };
   const ordered = [...gaps.filter(({ priority }) => priority !== "informational"), ...gaps.filter(({ priority }) => priority === "informational")];
   return { gaps: [...new Map(ordered.map((gap) => [gap.id, gap])).values()].slice(0, signalLimit), changes: changes.slice(0, 200),
-    changeCount: changes.length, omitted: Math.max(0, ordered.length - signalLimit), architecture };
+    changeCount: changes.length, omitted: Math.max(0, ordered.length - signalLimit), architecture,
+    architectureIds: visible.map(({ id }) => id) };
 }
 
 export type ReviewInput = ReturnType<Arena["verificationReview"]>;

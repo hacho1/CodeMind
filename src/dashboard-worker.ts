@@ -189,6 +189,9 @@ function handleArena(value: unknown) {
 
 const verificationOperation = z.discriminatedUnion("name", [
   z.strictObject({ name: z.literal("verification_snapshot"), input: verificationSelect }),
+  z.strictObject({ name: z.literal("verification_diff"), input: z.strictObject({
+    id: z.uuid(), revision: z.number().int().positive(), reportId: z.uuid(), path: z.string().min(1).max(380),
+  }) }),
   z.strictObject({ name: z.literal("verification_decide"), input: verificationDecision }),
   z.strictObject({ name: z.literal("verification_export"), input: verificationSelect, includeNotes: z.boolean().default(false) }),
 ]);
@@ -197,6 +200,10 @@ function handleVerification(value: unknown) {
   if (!desktop) throw new Error("Open Unified Verification in CodeMind Desktop.");
   const action = verificationOperation.parse(value);
   if (action.name === "verification_decide") return unified.decide(action.input);
+  if (action.name === "verification_diff") {
+    const { id, revision, reportId, path } = action.input;
+    return contracts.verificationDiff(id, revision, reportId, path);
+  }
   const snapshot = unified.dashboard(action.input);
   return action.name === "verification_export" ? verificationReport(snapshot, action.includeNotes) : snapshot;
 }

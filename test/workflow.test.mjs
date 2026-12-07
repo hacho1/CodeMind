@@ -43,6 +43,9 @@ const advance = (demo, action = "continue", scenario) => demo.advance(demoAction
   action, version: demo.read().version, ...(scenario ? { scenario } : {}),
 }), signal);
 
+const currentAction = ({ version, token }) => ({ action: "continue", version, token });
+const indicators = ({ overview }) => Object.fromEntries(overview.indicators.map(({ kind, count }) => [kind, count]));
+
 async function begin(demo, scenario) {
   await advance(demo, "start", scenario);
   assert.equal(demo.read().phase, "protect");
@@ -115,19 +118,75 @@ test("guided protected-edit scenario repairs real pricing change and preserves s
   const violation = demo.read();
   assert.ok(violation.snapshot.changes.some(({ path, classification }) => path === priceFile && classification === "protected"));
   assert.equal(violation.snapshot.status, "incomplete");
+  const selection = { id: violation.contract.id, revision: violation.contract.revision };
+  const beforeRepair = demo.verification.dashboard(selection);
+  assert.equal(beforeRepair.counts.failed, 0);
+  assert.equal(beforeRepair.overview.status, "blocked");
+  assert.equal(beforeRepair.overview.blocking, 2);
+  assert.equal(indicators(beforeRepair).protected, 1);
+  assert.equal(indicators(beforeRepair).unrun, 1);
   const reportId = violation.contract.reportId;
+  const verifiedDiff = (path) => demo.contracts.verificationDiff(selection.id, selection.revision, reportId, path);
+  const diff = verifiedDiff(priceFile);
+  assert.equal(diff.status, "available");
+  assert.equal(diff.classification, "protected");
+  assert.match(diff.diff.after.join("\n"), /\* 2/);
+  assert.doesNotMatch(diff.diff.before.join("\n"), /\* 2/);
+  assert.equal(verifiedDiff("../outside.ts").status, "unavailable");
+  assert.equal(verifiedDiff("src/data/inventory.ts").status, "unavailable");
   await advance(demo);
   assert.equal(project.read(priceFile), original);
   assert.equal(demo.read().phase, "test");
   assert.ok(demo.read().snapshot.changes.every(({ classification }) => classification !== "protected"));
+  const afterRepair = demo.verification.dashboard(selection);
+  assert.equal(afterRepair.overview.status, "incomplete");
+  assert.equal(afterRepair.overview.blocking, 1);
+  assert.equal(indicators(afterRepair).protected, 0);
+  assert.equal(indicators(afterRepair).unrun, 1);
+  assert.equal(verifiedDiff(priceFile).status, "stale");
   assert.equal(demo.contracts.store.get("contract-report", reportId).contractId, violation.contract.id);
   await advance(demo);
+  const afterTest = demo.verification.dashboard(selection);
+  assert.equal(afterTest.overview.status, "verified");
+  assert.equal(afterTest.overview.blocking, 0);
+  assert.equal(indicators(afterTest).unrun, 0);
+  assert.equal(indicators(afterTest).judgment, 1);
   writeFileSync(join(project.root, uiFile), project.read(uiFile) + "\n// Source changed after tests\n");
   const stale = demo.read();
   assert.equal(stale.snapshot.fresh, false);
+  assert.equal(stale.phase, "revalidate");
   assert.notEqual(stale.snapshot.status, "verified");
+  const staleOverview = demo.verification.dashboard(selection);
+  assert.equal(staleOverview.overview.status, "stale");
+  assert.equal(indicators(staleOverview).stale, 1);
   await assert.rejects(advance(demo), /current verification report/);
   assert.equal(demo.read().contract.accepted, null);
+});
+
+test("guided workflow refreshes approval and rejects a prior action across projects or after a revision", suite, async (t) => {
+  const project = fixture(t);
+  let demo = project.open();
+  const other = fixture(t).open();
+  await advance(demo, "start", "normal");
+  await advance(other, "start", "normal");
+  await assert.rejects(other.advance(currentAction(demo.read()), signal), /walkthrough changed/i);
+  assert.equal(other.read().phase, "protect");
+  await advance(demo);
+  const displayed = demo.read();
+  const draft = displayed.contract;
+  demo.contracts.approve(draft, demo.contracts.preview(draft.spec).fingerprint);
+  assert.equal(demo.read().phase, "activate");
+  await assert.rejects(demo.advance(currentAction(displayed), signal), /walkthrough changed/i);
+  const ready = demo.read();
+  demo = project.open();
+  assert.equal(demo.read().phase, "activate");
+  await demo.advance(currentAction(ready), signal);
+  assert.equal(demo.read().phase, "apply");
+  await assert.rejects(demo.advance(currentAction(ready), signal), /walkthrough changed/i);
+  const oldRevision = demo.read();
+  demo.contracts.save(oldRevision.contract.spec, oldRevision.contract);
+  assert.equal(demo.read().phase, "blocked");
+  await assert.rejects(demo.advance(currentAction(oldRevision), signal), /current contract revision/i);
 });
 
 test("walkthrough rejects replay and protects ordinary sources from scripted edits", suite, async (t) => {

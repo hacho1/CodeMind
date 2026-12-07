@@ -1,16 +1,16 @@
 <img src="docs/images/codemind-logo.png" alt="" width="64" height="64">
 
-# CodeMind 1.0
+# CodeMind 1.0.1
 
 **AI writes. AI reviews. Evidence decides. You approve.** · [English](README.md)
 
 CodeMind는 AI가 수정할 범위를 먼저 승인하고, 실제 코드 변경과 테스트 근거를 확인해 사용자가 최종 판단하는 Windows 개발 도구입니다. 에이전트가 완료를 알린 뒤에도 필수 테스트가 남아 있다면 통합 검증에서 바로 확인할 수 있습니다.
 
-![CodeMind 1.0 한국어 라이트 테마의 Inventory 안내형 데모](docs/images/codemind-1.0-guided-ko-light.png)
+![CodeMind 1.0.1 한국어 라이트 테마의 Inventory 안내형 데모](docs/images/codemind-1.0.1-guided-ko-light.png)
 
 ## Windows 배포본
 
-Windows x64용 1.0.0 설치본과 포터블을 준비했습니다. 공개 게시는 대기 중입니다. 파일명과 SHA-256은 릴리스 노트에서, 설치와 삭제 절차는 설치 가이드에서 확인할 수 있습니다. [릴리스 노트](docs/1.0_RELEASE_NOTES.md) · [설치 가이드](docs/INSTALLATION.md)
+Windows x64용 1.0.1 설치본과 포터블을 준비했습니다. 공개 게시는 대기 중입니다. [릴리스 노트 및 SHA-256](docs/1.0.1_RELEASE_NOTES.md) · [설치 가이드](docs/INSTALLATION.md)
 
 ## Define · Develop · Verify
 
@@ -22,7 +22,9 @@ Code Map에서 TypeScript 파일·심볼 관계를 볼 수 있습니다. Arena�
 
 ## 검증 결과와 빠른 시작
 
-1.0 보고서에 격리 자동화, Windows 실행, 업데이트와 파일 검증 결과를 기록했습니다. 0.7의 합성 과제 세 개에서 단일 검토는 기대 항목 4개 중 4개, Arena는 3개를 찾았습니다. 당시 놓친 필수 테스트의 미실행 상태는 패킷에 이미 있었고, 0.8에서 저장된 근거만으로 이를 표시했습니다. [1.0 검증](docs/1.0_VALIDATION.md) · [0.7 비교](docs/0.7_VALIDATION.md) · [0.8 검증](docs/0.8_VALIDATION.md)
+1.0.1은 전체 차단 항목을 요구사항 집계 위에 표시하고, 안내형 데모에 현재 계약 상태를 반영하며, 근거에서 실제 코드 변경을 엽니다. 가상 개발자 세 역할의 탐색 테스트를 바탕으로 수정했습니다. Windows 회귀 테스트, 업데이트 및 탐색 테스트 결과를 기록했습니다. [1.0.1 검증](docs/1.0.1_VALIDATION.md) · [사용성 평가](docs/USABILITY_EVALUATION.md)
+
+0.7의 합성 과제 세 개에서 단일 검토는 기대 항목 4개 중 4개, Arena는 3개를 찾았습니다. 당시 놓친 필수 테스트의 미실행 상태는 패킷에 이미 있었고, 0.8에서 저장된 근거만으로 이를 표시했습니다. [0.7 비교](docs/0.7_VALIDATION.md) · [0.8 검증](docs/0.8_VALIDATION.md)
 
 검증 환경은 Windows 11 x64입니다. 분석과 MCP에 필요한 Node.js가 포함되어 있으며 Git 없이 데모를 실행할 수 있습니다. TypeScript를 주로 지원하며 JavaScript는 실험 지원입니다. **데모 체험 → 안내형 데모 시작**에서 가격 계산을 보호하고 준비된 편집을 적용한 뒤 실제 테스트를 실행해 보세요. [빠른 시작](docs/QUICKSTART.md) · [안내형 데모](docs/DEMO_GUIDE.md)
 

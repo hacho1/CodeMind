@@ -9,6 +9,7 @@ import { containsSecret } from "./redaction.ts";
 import { contentHash } from "./relations.ts";
 import { requirementCoverage, safePath, type Gap, type GapPriority, type SnapshotStamp, type VerificationInputs } from "./verification-coverage.ts";
 import { changeSignals, reviewSignals, type ReviewInput } from "./verification-signals.ts";
+import { verificationOverview } from "./verification-overview.ts";
 import type { IndexState } from "./workspace.ts";
 
 const gapId = z.string().regex(/^[a-f0-9]{32}$/);
@@ -39,7 +40,7 @@ type Event = {
   requirementId: string | null; status: Gap["status"]; evidenceIds: string[]; note?: string;
 };
 const priorityOrder: GapPriority[] = ["blocking", "needs-verification", "manual-review", "informational", "accepted-exception"];
-const emptySignals = () => ({ gaps: [], changes: [], changeCount: null, omitted: 0, architecture: null });
+const emptySignals = () => ({ gaps: [], changes: [], changeCount: null, omitted: 0, architecture: null, architectureIds: [] });
 const emptyReview = () => ({ gaps: [], omitted: 0, findings: [] });
 const maxStateGaps = 260;
 
@@ -108,6 +109,8 @@ function compose(input: VerificationInputs, review: ReviewInput | null, signals:
   }
   const evidence = [...observedEvidence.values()].map(projectedEvidence);
   const reportChanges = input.fresh ? input.report?.changes : null;
+  const awaitingDecision = status === "verified" && (!accepted || accepted.reportId !== reportId);
+  const overview = verificationOverview(coverage.rows, gaps, coverage.evidence, reportChanges ?? [], checked.architectureIds, status, awaitingDecision);
   return {
     stamp, status, scannedAt, fresh: input.fresh, busy: input.busy, version: input.row.revision,
     reportFingerprint: input.report?.fingerprint ?? input.previous?.fingerprint ?? null,
@@ -119,7 +122,7 @@ function compose(input: VerificationInputs, review: ReviewInput | null, signals:
       failed: required.filter(({ status }) => status === "failed").length, stale: required.filter(({ status }) => status === "stale").length,
       manual: required.filter(({ status }) => status === "manual-review").length, notApplicable: required.filter(({ status }) => status === "not-applicable").length,
       unverified: required.filter(({ status }) => status === "unverified" || status === "inconclusive").length },
-    gaps, evidence,
+    gaps, evidence, overview,
     changes: checked.changes.map((change) => ({ ...change,
       classification: reportChanges?.find(({ path, from }) => path === change.path && from === change.from)?.grade ?? null })),
     changeCount: checked.changeCount, omitted: checked.omitted + arena.omitted, architecture: checked.architecture,

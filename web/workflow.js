@@ -128,8 +128,13 @@ export function workflowView({ request, render, navigate, state, element, group,
     const actions = {
       protect: [tr("Protect pricing", "가격 계산 보호"), tr("Add the price calculation file to the protected targets.", "가격 계산 파일을 보호 대상으로 지정하세요.")],
       approve: [tr("Approve walkthrough contract", "데모 변경 계약 승인"), tr("Approve the UI-only scope and capture a source baseline.", "UI 수정 범위를 승인하고 소스 기준점을 저장하세요.")],
+      activate: [tr("Activate walkthrough contract", "데모 변경 계약 활성화"),
+        tr("This revision is approved. Activate the contract to start Develop.", "현재 리비전의 승인이 끝났습니다. 계약을 활성화하면 개발로 넘어갑니다.")],
       apply: [tr("Apply sample TypeScript edit", "예제 TypeScript 수정 적용"), tr("Apply the prepared edit to the managed Inventory copy.", "관리되는 Inventory 사본에 준비된 수정을 적용하세요.")],
       inspect: [tr("Check actual changes", "실제 변경 검증"), tr("Compare the working files with the approved baseline without running tests.", "테스트 실행 없이 실제 파일과 승인한 기준점을 비교하세요.")],
+      revalidate: [tr("Recheck current changes", "현재 변경 재검증"),
+        tr("Source changed after the last report. Recheck the current files before approving tests or recording a decision.",
+          "이전 보고서 이후 소스가 바뀌었습니다. 테스트 승인이나 최종 판단 전에 현재 파일을 다시 확인하세요.")],
       diagnose: demo.scenario === "violation"
         ? [tr("Repair protected pricing edit", "보호 가격 계산 수정 복구"), tr("Compare the protected path, then restore its original price calculation.", "보호 경로를 확인하고 원래 가격 계산을 복구하세요.")]
         : [tr("Review required test", "필수 테스트 확인"), tr("The verification report records a required test that has not run.", "검증 보고서에 아직 실행하지 않은 필수 테스트가 있습니다.")],
@@ -139,7 +144,7 @@ export function workflowView({ request, render, navigate, state, element, group,
     };
     const action = actions[demo.phase];
     const next = action && act(action[0], async () => {
-      await request("guided_demo_action", { input: { action: "continue", version: demo.version } });
+      await request("guided_demo_action", { input: { action: "continue", version: demo.version, token: demo.token } });
     }, "primary");
     if (next) { next.id = "walkthrough-next"; next.disabled ||= demo.busy; }
     const snapshot = demo.snapshot;
@@ -160,8 +165,10 @@ export function workflowView({ request, render, navigate, state, element, group,
       demo.phase === "approve" && group("div", "trace-card", small(tr("Allowed directory", "허용 디렉터리")), code("src/ui"),
         small(tr("Protected price calculation", "보호된 가격 계산")), code("src/service/value.ts")),
       action && element("p", "", action[1]),
-      demo.phase === "blocked" && element("p", "warning", tr("The walkthrough contract changed. Start a new scenario to capture a matching baseline.",
-        "안내형 데모 계약이 변경됐습니다. 일치하는 기준점을 저장하려면 새 시나리오를 시작하세요.")),
+      demo.phase === "blocked" && element("p", "warning", demo.reason === "evidence"
+        ? tr("Inspect the current evidence and recorded decision before continuing.", "계속하기 전에 현재 근거와 기록된 판단을 확인하세요.")
+        : tr("The walkthrough contract changed. Open the current contract or start a new scenario.",
+          "안내형 데모 계약이 변경됐습니다. 현재 계약을 열거나 새 시나리오를 시작하세요.")),
       demo.phase === "complete" && element("p", "success", tr("Your decision was recorded.", "사용자 판단이 저장됐습니다.")),
       snapshot && snapshot.changes.length > 0 && list(snapshot.changes.map(({ path, classification }) =>
         row(button(path, () => openLocation(path, 1), "path"),
@@ -173,7 +180,7 @@ export function workflowView({ request, render, navigate, state, element, group,
       tests.length > 0 && snapshot.fresh && list(tests.map(({ cases, exitCode }) => small(tr("Recorded test exit code ", "기록된 테스트 종료 코드 ") +
         exitCode + (cases?.length ? " · " + cases.map(({ file, counts }) => file + " " + counts.passed + "/" + counts.tests).join(", ") : ""))), ""),
       row(next, demo.contract && button(tr("Open walkthrough contract", "데모 변경 계약 열기"), () => contractUI.open(demo.contract.id)),
-        snapshot?.fresh && button(tr("Open walkthrough evidence", "데모 검증 근거 열기"), () => verificationUI.open(demo.contract.id))),
+        snapshot && demo.contract.reportId && button(tr("Open walkthrough evidence", "데모 검증 근거 열기"), () => verificationUI.open(demo.contract.id))),
       demo.phase === "request" || demo.phase === "blocked" || demo.phase === "complete"
         ? row(start("normal", tr("Start guided demo", "안내형 데모 시작")), start("violation", tr("Start protected-edit demo", "보호 위반 데모 시작")))
         : disclosure(tr("Switch demo scenario", "데모 시나리오 전환"),

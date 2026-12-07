@@ -337,6 +337,7 @@ export function collaborationViews({ request, render, refresh, navigate, state, 
   async function agents(existing) {
     const hub = await request("collab_agents");
     const embedded = document.documentElement.dataset.embedded === "true";
+    const tr = (en, ko) => language === "ko" ? ko : en;
     const provider = { codex: "OpenAI", "claude-code": "Anthropic", antigravity: "Google" };
     const install = { codex: "https://developers.openai.com/codex/cli", "claude-code": "https://code.claude.com/docs/en/setup", antigravity: "https://antigravity.google/download" };
     const external = (label, href) => Object.assign(element("a", "small", label), { href, target: "_blank", rel: "noreferrer" });
@@ -346,7 +347,7 @@ export function collaborationViews({ request, render, refresh, navigate, state, 
       const config = profile.configuration;
       const writes = element("input");
       writes.type = "checkbox";
-      const selected = draft.preview?.agent === profile.id ? draft.preview : null;
+      const selected = draft.preview?.agent === profile.id && draft.preview.root === hub.root ? draft.preview : null;
       const toolProfile = element("select");
       toolProfile.setAttribute("aria-label", t("MCP 도구 프로필"));
       for (const [id, label] of Object.entries({ essential: "Essential", collaboration: "Collaboration", full: "Full" })) {
@@ -361,27 +362,50 @@ export function collaborationViews({ request, render, refresh, navigate, state, 
       toggleWrites();
       const prepare = (operation) => action({ register: t("등록 미리보기"), update: t("프로필 변경 미리보기"), remove: t("해제 미리보기") }[operation], async () => {
         const input = { agent: profile.id, action: operation, profile: toolProfile.value, writes: writes.checked && !writes.disabled };
-        draft.preview = { ...input, ...(await call("setup_preview", input)) };
+        draft.preview = { ...input, ...(await call("setup_preview", input)), root: hub.root };
         await render();
       });
       const probe = draft.probe[profile.id];
-      const currentProbe = probe?.profile === config.profile && config.managed && config.scopeMatches;
-      const setup = draft.setup?.agent === profile.id && draft.setup;
+      const readyToProbe = config.managed && config.valid && config.scopeMatches && !selected;
+      const probeTarget = JSON.stringify([hub.root, hub.scope, config.profile, config.writeTools]);
+      const currentProbe = readyToProbe && probe?.target === probeTarget;
+      const setup = draft.setup?.agent === profile.id && draft.setup.root === hub.root && draft.setup;
+      const probeButton = action(t("로컬 MCP 검사"), async () => {
+        draft.probe[profile.id] = { ...await call("setup_probe", { agent: profile.id }), target: probeTarget };
+        await render();
+      }, readyToProbe && !currentProbe ? "primary" : "");
+      probeButton.disabled = !readyToProbe;
+      probeButton.setAttribute("aria-describedby", "agent-probe-" + profile.id);
+      const checkMessage = currentProbe
+        ? probe.tools + " tools · " + probe.milliseconds + " ms · " + time(probe.at)
+        : selected ? tr("Review and apply the preview to enable the local check.", "로컬 점검을 하려면 미리보기를 검토하고 적용하세요.")
+          : readyToProbe ? tr("Project registration is ready. Verify the local MCP connection here.", "프로젝트 등록이 완료되었습니다. 여기에서 로컬 MCP 연결을 점검하세요.")
+            : config.managed ? tr("Preview and apply a configuration update for this project and scope.", "현재 프로젝트와 분석 범위에 맞춰 설정 변경을 미리 보고 적용하세요.")
+              : config.registered ? tr("This entry is managed outside CodeMind. Check it in the agent.", "CodeMind 외부에서 관리하는 설정입니다. 해당 에이전트에서 확인하세요.")
+                : tr("Choose an MCP profile, then preview and apply project registration.", "MCP 프로필을 선택한 다음 프로젝트 등록을 미리 보고 적용하세요.");
       return card(profile.name,
         group("div", "row", element("span", "small muted", provider[profile.id]), element("span", "chip", profile.installed ? t("설치 감지") : t("설치 미감지")),
           element("span", "chip", config.registered ? t("프로젝트 등록됨") : t("프로젝트 미등록")),
           config.profile && element("span", "chip", config.profile),
+          selected && element("span", "chip warning", tr("Awaiting configuration approval", "설정 승인 대기")),
           currentProbe && element("span", "chip success", t("로컬 MCP 확인")),
           profile.lastSuccess && element("span", "chip success", t("에이전트 도구 호출 관측"))),
+        group("div", "stack agent-check",
+          group("div", "row", element("strong", "", tr("Local connection", "로컬 연결")), probeButton),
+          Object.assign(element("p", "small muted", checkMessage), { id: "agent-probe-" + profile.id }),
+          element("strong", "", tr("Tool use in an agent session", "에이전트 세션 도구 사용")),
+          element("p", "small muted", profile.lastSuccess ? t("최근 실제 성공 ") + time(profile.lastSuccess)
+            : tr("No successful call from this agent observed. In a new agent session, ask it to call get_index_status.",
+              "이 에이전트의 성공한 호출 기록이 없습니다. 새 에이전트 세션에서 get_index_status 호출을 요청하세요.")),
+          element("p", "small muted", tr("Check sign-in requirements or quota errors in the agent. The local check runs no AI model.",
+            "로그인 필요 여부와 할당량 오류는 에이전트에서 확인하세요. 로컬 점검은 AI 모델을 호출하지 않습니다."))),
         element("span", "path", profile.configPath),
         element("p", config.error ? "error small" : "muted small", config.error ??
           (config.registered ? config.valid ? config.writeTools ? t("설정 검증 통과 · 쓰기 허용") : t("설정 검증 통과 · 조회 전용") : t("설정 경로를 확인하세요.") : profile.advice)),
         element("p", "small muted", t("최근 호출 ") + time(profile.lastCall) + t(" · 성공 ") + profile.successfulCalls + t(" · 실패 ") + profile.failedCalls),
-        profile.lastSuccess && element("p", "small muted", t("최근 실제 성공 ") + time(profile.lastSuccess)),
         profile.lastError && element("p", "small error", profile.lastError),
         profile.recentTask && element("span", "small muted", t("작업 ") + profile.recentTask.title),
         config.valid && !config.scopeMatches && element("p", "warning", t("등록된 MCP 분석 범위가 현재 워크스페이스와 다릅니다. 미리보기에서 갱신할 수 있습니다.")),
-        currentProbe && element("p", "small muted", probe.tools + " tools · " + probe.milliseconds + " ms · " + time(probe.at)),
         setup && element("p", "small success", t(setup.registered ? t("CodeMind 설정 저장됨") : t("CodeMind 설정 해제됨")) +
           (setup.backup ? " · .codemind/" + setup.backup : "")),
         disclosure(t("설정과 등록"),
@@ -389,20 +413,15 @@ export function collaborationViews({ request, render, refresh, navigate, state, 
           (!config.registered || config.managed) && group("label", "row", element("span", "small", t("MCP 도구 프로필")), toolProfile),
           (!config.registered || config.managed) && group("label", "row", writes, element("span", "small", t("작업·인수인계 쓰기 허용"))),
           !config.registered && prepare("register"), config.managed && prepare("update"), config.managed && prepare("remove"),
-          config.managed && config.valid && config.scopeMatches && action(t("로컬 MCP 검사"), async () => {
-            draft.probe[profile.id] = await call("setup_probe", { agent: profile.id });
-            await render();
-          }),
           disclosure(t("수동 설정"), element("pre", "output", profile.snippet),
             action(t("설정 복사"), () => navigator.clipboard.writeText(profile.snippet))),
           element("p", "small muted", t("프로필 변경 후 에이전트의 MCP를 다시 연결하거나 새 세션을 여세요."))),
-        element("p", "small muted", t("로그인, 승인 및 제공업체 상태는 에이전트에서 확인하세요. 로컬 MCP 검사는 모델을 호출하지 않습니다.")),
         selected && group("div", "stack setup-preview",
           element("p", "small warning", t(selected.change) + " · " + selected.path),
           element("p", "small muted", selected.backup ? t("적용 전 현재 설정을 로컬에 백업합니다.") : t("새 프로젝트 설정 파일을 작성합니다.")),
           element("pre", "output", selected.entry),
           group("div", "row", action(t("이 변경 적용"), async () => {
-            draft.setup = { agent: selected.agent, ...await call("setup_apply", { agent: selected.agent, action: selected.action, profile: selected.profile,
+            draft.setup = { agent: selected.agent, root: hub.root, ...await call("setup_apply", { agent: selected.agent, action: selected.action, profile: selected.profile,
               writes: selected.writes, expectation: selected.expectation }) };
             delete draft.probe[selected.agent];
             draft.preview = null;

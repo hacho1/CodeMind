@@ -230,6 +230,8 @@ input[type="checkbox"] { width: 16px; min-height: 0; height: 16px; accent-color:
 .handoff-progress { width: 100%; height: 9px; accent-color: var(--accent); }
 .handoff-context { border-color: var(--accent-border); background: var(--accent-bg); }
 .setup-preview { padding: 10px; border: 1px solid var(--accent-border); border-radius: 7px; }
+.agent-check { padding: 12px; border: 1px solid var(--border); border-radius: 7px; }
+.agent-check p { margin: 0; }
 a { color: var(--accent); }
 .graph-node.task-target { border-color: #a78ae3; }
 .graph-node.modified::after { content: ""; width: 7px; height: 7px; position: absolute; top: 6px; right: 6px; border-radius: 50%; background: var(--yellow); }
@@ -245,7 +247,8 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .contract-result-row { display: flex; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; align-items: center; }
 .contract-result-text { min-width: 0; flex: 1 1 220px; }
 .contract-result-text p { margin: 5px 0 0; }
-#contract-validation-results, #contract-evidence { scroll-margin-top: 72px; }
+#contract-validation-results, #contract-evidence, #verification-evidence, #verification-diff,
+#verification-controls, #verification-indicator-detail { scroll-margin-top: 72px; }
 .arena-people { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px; }
 .arena-people > * { min-width: 0; }
 .arena-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 126px), 1fr)); gap: 8px; }
@@ -255,6 +258,9 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .verification-toolbar .field { flex: 1 1 200px; min-width: 0; }
 .verification-toolbar select, .verification-filters select { max-width: 100%; }
 .verification-overview { border-top: 2px solid var(--accent-border); }
+.verification-issues { padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.verification-indicator[data-kind="protected"], .verification-indicator[data-kind="outside"],
+.verification-indicator[data-kind="architecture"], .verification-indicator[data-kind="requirements"] { color: var(--red); }
 .verification-heading { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
 .verification-heading h2, .verification-heading h3, .verification-heading p { margin: 0; }
 .workflow-stages, .verification-brief {

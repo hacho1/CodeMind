@@ -113,7 +113,11 @@ test("verification distinguishes missing, failed and resolved checks on Inventor
     assert.equal(view.counts.required, 5);
   });
   await t.test("21 natural-language manual condition has its own state", () => {
-    assert.equal(requireGap(scan(), "manual-review").status, "manual-review-required");
+    const view = scan();
+    const manual = requireGap(view, "manual-review", "manual-review-required");
+    const judgment = view.overview.indicators.find(({ kind }) => kind === "judgment");
+    assert.equal(view.overview.status, "incomplete");
+    assert.deepEqual(judgment.gapIds, [manual.id]);
   });
   await t.test("20 exception and hold are user decisions with unchanged technical result", () => {
     const view = scan();
@@ -202,6 +206,48 @@ test("verification distinguishes missing, failed and resolved checks on Inventor
     renameSync(join(root, testFile), join(root, "test", "moved-inventory.mjs"));
     requireGap(scan(), "test-file-deleted");
   });
+});
+
+test("verification counts each protected edit once across categories and retains its failure after an exception", suite, async (t) => {
+  const product = fixture(t);
+  const { spec } = contractDemo(product.root, "prepare");
+  spec.requirements = [check("Preserve pricing input", { kind: "file", rule: "unchanged", path: priceFile }), testCheck];
+  const { selection, validate, scan } = setup(product, spec);
+  contractDemo(product.root, "protected");
+  await validate(false);
+  const view = scan();
+  const protectedStatus = view.overview.indicators.find(({ kind }) => kind === "protected");
+  assert.equal(protectedStatus.count, 1);
+  assert.equal(view.overview.indicators.find(({ kind }) => kind === "requirements").count, 1);
+  assert.equal(view.overview.blocking, 2, "One real file edit and one unrun test group");
+  const excepted = product.verification.decide(verificationDecision.parse({ ...selection, gapId: protectedStatus.gapIds[0],
+    fingerprint: view.stamp.fingerprint, reportId: view.stamp.reportId, action: "accept-exception", note: "Pricing risk recorded for this fixture." }));
+  const physical = excepted.gaps.find(({ id }) => id === protectedStatus.gapIds[0]);
+  assert.equal(physical.status, "accepted-exception");
+  assert.equal(physical.technicalStatus, "failed");
+  assert.equal(excepted.overview.status, "blocked");
+  assert.equal(excepted.overview.blocking, 2);
+});
+
+test("verification links scope and architecture warnings to their observed causes", suite, async (t) => {
+  const product = fixture(t);
+  const { spec } = contractDemo(product.root, "prepare");
+  const architecture = check("No new architecture violations", { kind: "architecture", rule: "no-new" });
+  const { validate, scan } = setup(product, { ...spec, requirements: [architecture] });
+  contractDemo(product.root, "outside");
+  await validate(false);
+  const outside = scan();
+  assert.equal(outside.overview.status, "blocked");
+  assert.equal(outside.overview.blocking, 1);
+  assert.equal(outside.overview.indicators.find(({ kind }) => kind === "outside").count, 1);
+  contractDemo(product.root, "architecture");
+  await validate(false);
+  const view = scan();
+  const indicator = view.overview.indicators.find(({ kind }) => kind === "architecture");
+  assert.equal(view.overview.blocking, 1);
+  assert.equal(indicator.count, 1);
+  assert.equal(indicator.gapIds.length, 1);
+  assert.ok(view.architecture.violations.some(({ evidenceId }) => view.gaps.find(({ id }) => id === indicator.gapIds[0]).evidenceIds.includes(evidenceId)));
 });
 
 test("source scope and change relationships provide bounded review candidates", suite, async (t) => {

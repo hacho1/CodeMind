@@ -39,7 +39,8 @@ const defaults = {
   tests: { kind: "tests", files: [] }, manual: { kind: "manual" },
 };
 
-export function contractViews({ request, render, navigate, state, element, group, card, button, list, disclosure, openLocation, openArena, openVerification }) {
+export function contractViews({ request, render, navigate, state, element, group, card, button, list, disclosure, openLocation, openArena,
+  openVerification, openVerificationDiff }) {
   let selected = "", taskFilter, taskHint, form, preview, approval, reviewReport, selectedEvidence, exportPacket, historyOpen = false, pending = false;
   let lastFresh;
   const change = () => {
@@ -256,8 +257,14 @@ export function contractViews({ request, render, navigate, state, element, group
     return panel;
   }
 
-  function evidencePanel(items) {
-    const panel = card(text("Evidence", "근거"), ...items.map((item) => group("div", "contract-finding stack",
+  function evidencePanel(items, contract, validation, desktop) {
+    const paths = new Set(items.flatMap((item) => item.paths));
+    const relatedChanges = desktop ? validation?.changes.filter(({ path, from }) => paths.has(path) || paths.has(from)) ?? [] : [];
+    const panel = card(text("Evidence", "근거"),
+      ...relatedChanges.map(({ path, from }) => button(text("View verified diff", "검증 변경 비교") + " · " + path,
+        () => openVerificationDiff(contract.id, path, validation.id,
+          items.find((item) => item.paths.includes(path) || item.paths.includes(from))?.requirementId))),
+      ...items.map((item) => group("div", "contract-finding stack",
       group("div", "split", element("strong", "", item.kind), status(item.status)),
       noteBox(item.summary), element("code", "path", item.id + " · " + item.origin),
       ...item.paths.map((path) => group("div", "row", element("code", "path", path + (item.line ? ":" + item.line : "")),
@@ -351,7 +358,7 @@ export function contractViews({ request, render, navigate, state, element, group
       !validation && card(text("Acceptance criteria", "완료 조건"), list(contract.spec.requirements.map((row) => group("div", "split",
         element("span", "", row.title), status("unverified"))), "")),
       validation && findings(contract, validation, data),
-      selectedEvidence && evidencePanel(selectedEvidence),
+      selectedEvidence && evidencePanel(selectedEvidence, contract, validation, data.desktop),
       validation?.fresh && !reviewReport && editable && active && card(text("User decision", "사용자 판단"),
         validation.outcome === "verified" ? determine(text("Accept verified result", "검증 결과 승인"), "accept", { reportId: validation.id }) :
           disclosure(text("Accept with exception", "예외로 수용"), field(text("Exception reason", "예외 사유"), "", (value) => exceptionNote = value),

@@ -25,6 +25,7 @@ module.exports = {
   win: { signExecutable: false, icon: "desktop/icon.ico", artifactName: artifact("Portable") },
   nsis: {
     artifactName: artifact("Setup"),
+    include: "desktop/installer.nsh",
     oneClick: false, perMachine: false, allowElevation: false, allowToChangeInstallationDirectory: true,
     createDesktopShortcut: "always", createStartMenuShortcut: true, deleteAppDataOnUninstall: false,
   },

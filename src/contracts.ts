@@ -8,6 +8,7 @@ import { baselineEvidence, evaluateContract, evidenceItem, executeContractTests,
   scopeRequirementId, type ContractBaseline, type EvidenceStamp } from "./contract-validation.ts";
 import type { ProjectStore, Stored } from "./project-store.ts";
 import { containsSecret } from "./redaction.ts";
+import { verifiedFileDiff } from "./verification-diff.ts";
 import type { IndexState, Workspace } from "./workspace.ts";
 
 type Workflow = "draft" | "approved" | "active" | "pending-verification" | "accepted" | "revision-requested" | "cancelled";
@@ -155,6 +156,12 @@ export class Contracts {
     try {
       return observeContract(this.#workspace, index).fingerprint === input.observation.fingerprint && this.#workspace.status.state === "ready";
     } catch { return false; }
+  }
+
+  verificationDiff(id: string, revision: number, reportId: string, path: string) {
+    const input = this.verificationInputs(id, revision);
+    const result = verifiedFileDiff(this.#workspace, input, reportId, path);
+    return result.status === "available" && !this.verificationStillCurrent(input) ? { status: "stale" as const } : result;
   }
 
   detail(input: z.output<typeof contractDetail>) {

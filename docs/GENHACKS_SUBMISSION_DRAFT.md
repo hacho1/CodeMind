@@ -32,7 +32,9 @@ We used OpenAI Codex for implementation and verification, Codebase Memory for so
 
 ## Challenges and results
 
-The hardest part was preserving the difference between a passing check, an unrun check, evidence from an older snapshot, and a user's decision to accept an exception. Each has a different action in Unified Verification. The 0.8 detector exposed the missing-run information from the stored 0.7 evidence without another model call. That was a verification improvement on the given tasks. We report the scope and outcomes of the Windows build and regression tests in the release validation. [1.0 validation](1.0_VALIDATION.md) · [Historical benchmarks](BENCHMARK.md)
+The hardest part was preserving the difference between a passing check, an unrun check, evidence from an older snapshot, and a user's decision to accept an exception. The 0.8 detector exposed the missing-run information from the stored 0.7 evidence without another model call.
+
+We used three fictional developer roles to explore the real Windows app from fresh profiles. The tasks exposed a protected edit that was hard to notice in the summary, an outdated approval step, and detours to local MCP checks and code diffs. In 1.0.1, the summary shows actual blockers above the requirement totals. The guide follows the approved revision, and the Evidence view opens the recorded file change when matching source is available. These walkthroughs used AI roles. A study with human participants is pending. [1.0.1 validation](1.0.1_VALIDATION.md) · [Usability evaluation](USABILITY_EVALUATION.md) · [Historical benchmarks](BENCHMARK.md)
 
 ## Limits and what's next
 
@@ -42,5 +44,6 @@ Verification covers the declared requirements and observed checks. Dynamic behav
 
 - Use the development branch as the source link. [CodeMind GitHub repository](https://github.com/hacho1/CodeMind/tree/codex/mvp)
 - The first repository commit is dated November 28, 2026 KST, during the competition. Confirm eligibility and team details before submission. [First commit](https://github.com/hacho1/CodeMind/commit/5ab253e) · [Official rules](https://genhacks-open.devpost.com/rules)
-- Use the final Windows screenshots. [Unified Verification](images/codemind-1.0-verification.png) · [Guided Workflow](images/codemind-1.0-guided-workflow.png) · [Optional Arena review](images/codemind-1.0-arena.png)
-- Review the 2:57.542 local demo master and English captions before preparing an embeddable YouTube or Vimeo link. The video uses actual 1.0 screens, a prepared edit, real tests, and synthesized local Windows English narration. [Capture and narration script](GENHACKS_DEMO_SCRIPT.md)
+- Use the 1.0.1 Windows screenshots. [Unified Verification](images/codemind-1.0.1-verification-blocked.png) · [Guided Workflow](images/codemind-1.0.1-guided-ko-light.png) · [Verified code diff](images/codemind-1.0.1-verification-diff.png)
+- Review the 2:57.542 local 1.0.1 demo and English captions before preparing an embeddable YouTube or Vimeo link. The verification, test evidence, Mindy navigation and closing footage show 1.0.1. The remaining scenes use 1.0.0 footage and the original narration is retained. The demo shows a prepared edit and a real approved test run. [Verification and video record](1.0.1_VALIDATION.md) · [Capture script](GENHACKS_DEMO_SCRIPT.md)
+- The 1.0.0 submission draft remains in its original commit. [Archived draft](https://github.com/hacho1/CodeMind/blob/4c37db0/docs/GENHACKS_SUBMISSION_DRAFT.md)

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.1
+
+- Show protected changes, out-of-scope edits, architecture findings, failed requirements, unrun required checks, stale evidence, and pending decisions above the requirement counts. Count shared blockers once and retain technical failures after exceptions.
+- Refresh Guided Workflow from the current contract, revision, and verification. Reject an action from a previously displayed step after the project or contract changes.
+- Put the local MCP check in Agent Hub's main flow and explain the registration and approval needed to enable it. Keep local confirmation and external agent activity visible independently.
+- Open a bounded code diff from file evidence when retained source text matches the approval and verification snapshots.
+- Preserve keyboard focus when Unified Verification refreshes. Retry removal of the installed executable before continuing with Windows uninstall and stop with the installation intact if the executable remains in use.
+
+[Release notes](docs/1.0.1_RELEASE_NOTES.md) · [Validation](docs/1.0.1_VALIDATION.md) · [Usability evaluation](docs/USABILITY_EVALUATION.md)
+
 ## 1.0.0
 
 - Stabilized the existing Windows workflow for approving, developing and verifying changes. Retained the managed Inventory walkthrough, optional Arena review, and optional Mindy companion.

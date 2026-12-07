@@ -166,9 +166,14 @@ test("desktop opens isolated workspaces, verifies MCP and exercises the bundled 
     await frameHeading(/Direct symbol references/).waitFor();
     await navigate("Agent Hub");
     await frameHeading("Connect your agents").waitFor();
+    const localProbe = view().getByRole("button", { name: "Verify local MCP", exact: true });
+    assert.ok(await localProbe.isDisabled());
+    await view().getByText("Choose an MCP profile, then preview and apply project registration.", { exact: true }).waitFor();
     await press(view().getByText("Configuration and registration", { exact: true }));
     assert.equal(await view().getByRole("combobox", { name: "MCP tool profile" }).inputValue(), "essential");
     await press(view().getByRole("button", { name: "Preview registration", exact: true }));
+    await view().getByText("Awaiting configuration approval", { exact: true }).waitFor();
+    assert.ok(await localProbe.isDisabled());
     await press(view().getByRole("button", { name: "Apply reviewed change", exact: true }));
     await view().getByText("Configured for project", { exact: true }).waitFor();
     const configPath = join(project, ".codex", "config.toml");
@@ -178,8 +183,8 @@ test("desktop opens isolated workspaces, verifies MCP and exercises the bundled 
     assert.equal(await realpath(args[1]), await realpath(project));
     assert.ok(args.includes("--profile=essential") && !args.includes("--allow-writes"));
     assert.deepEqual(JSON.parse(args.find((argument) => argument.startsWith("--scope=")).slice(8)), scope.scope);
-    await press(view().getByText("Configuration and registration", { exact: true }));
-    await press(view().getByRole("button", { name: "Verify local MCP", exact: true }));
+    await view().getByText("Project registration is ready. Verify the local MCP connection here.", { exact: true }).waitFor();
+    await press(localProbe);
     await view().getByText("Local MCP verified", { exact: true }).waitFor({ timeout: 55_000 });
     await view().getByText(/^16 tools · /).waitFor();
     assert.equal(await view().getByText("Agent tool call observed", { exact: true }).count(), 0);

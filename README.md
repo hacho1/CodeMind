@@ -1,16 +1,16 @@
 <img src="docs/images/codemind-logo.png" alt="" width="64" height="64">
 
-# CodeMind 1.0
+# CodeMind 1.0.1
 
 **AI writes. AI reviews. Evidence decides. You approve.** · [한국어](README.ko.md)
 
 CodeMind is a local Windows desktop tool for approving the scope of an AI coding task, verifying the actual edits, and making an evidence-based decision. An agent can say it is done before a required test runs. CodeMind shows which declared checks have evidence and which still need attention.
 
-![CodeMind 1.0 Unified Verification showing a required Inventory test awaiting execution](docs/images/codemind-1.0-verification.png)
+![CodeMind 1.0.1 Unified Verification showing a protected change and a required Inventory test awaiting execution](docs/images/codemind-1.0.1-verification-blocked.png)
 
 ## Windows builds
 
-CodeMind 1.0.0 has prepared Windows x64 installer and portable builds. Public release is pending. The filenames, SHA-256 values and installation instructions are listed in the release notes. [Release notes](docs/1.0_RELEASE_NOTES.md) · [Installation](docs/INSTALLATION.md)
+Windows x64 installer and portable builds are prepared for CodeMind 1.0.1. Public release is pending. [Release notes and SHA-256](docs/1.0.1_RELEASE_NOTES.md) · [Installation](docs/INSTALLATION.md)
 
 ## Define · Develop · Verify
 
@@ -22,7 +22,9 @@ Code Map resolves TypeScript file and symbol relationships. Arena adds optional 
 
 ## What was verified
 
-The 1.0 report records the isolated source tests, the Windows desktop runs, upgrades, and package checks against exact artifacts. On three earlier synthetic tasks, the single AI review surfaced 4/4 expected items and Arena surfaced 3/4. The omitted item was a required test whose unrun status was already in the review packet. CodeMind 0.8 surfaced that existing gap without a new model call. [1.0 validation](docs/1.0_VALIDATION.md) · [0.7 comparison](docs/0.7_VALIDATION.md) · [0.8 verification](docs/0.8_VALIDATION.md) · [Benchmark history](docs/BENCHMARK.md)
+Version 1.0.1 makes blocking changes visible above the requirement counts, follows the active contract revision in the guide, and opens observed code changes from evidence. Three AI role walkthroughs informed the patch. The Windows regression, upgrade and exploratory test records are available. [1.0.1 validation](docs/1.0.1_VALIDATION.md) · [Usability evaluation](docs/USABILITY_EVALUATION.md)
+
+On three earlier synthetic tasks, a single AI review surfaced 4/4 expected items and Arena surfaced 3/4. The omitted item was a required test whose unrun status was already in the review packet. CodeMind 0.8 surfaced that existing gap without a new model call. [0.7 comparison](docs/0.7_VALIDATION.md) · [0.8 verification](docs/0.8_VALIDATION.md) · [Benchmark history](docs/BENCHMARK.md)
 
 ## Support and quick start
 

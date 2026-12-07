@@ -4,6 +4,7 @@ const tr = (en, ko) => language === "ko" ? ko : en;
 const terms = {
   verified: ["Verified within checked scope", "확인한 범위에서 검증 완료"],
   incomplete: ["Verification incomplete", "검증 미완료"], "no-required-requirements": ["No required conditions", "필수 조건 없음"],
+  blocked: ["Verification blocked", "검증 차단"],
   passed: ["Verified", "검증됨"], failed: ["Failed", "실패"], stale: ["Stale", "최신 근거 필요"],
   unverified: ["Unverified", "미검증"], "manual-review": ["Manual review", "수동 검토"],
   inconclusive: ["Inconclusive", "판단 불가"], "manual-review-required": ["Manual review required", "수동 검토 필요"],
@@ -45,23 +46,33 @@ const terms = {
   "request-review": ["Request additional review", "추가 검토 요청"],
   "review-evidence": ["Inspect evidence", "근거 확인"], "inspect-code": ["Inspect related code", "관련 코드 확인"],
   validate: ["Revalidate contract", "계약 재검증"], "run-approved-test": ["Run approved contract tests", "승인된 계약 테스트 실행"],
+  added: ["Added", "추가"], modified: ["Modified", "수정"], deleted: ["Removed", "삭제"], renamed: ["Renamed", "이름 변경"],
+  protected: ["Protected path", "보호 대상"], outside: ["Outside scope", "허용 범위 밖"], allowed: ["Within scope", "허용 범위 안"],
 };
 const name = (key) => terms[key] ? tr(...terms[key]) : String(key ?? "—").replaceAll("-", " ");
 const titleOf = (gap) => language === "ko" ? name(gap.kind) : gap.title;
 const present = (gap) => gap.status !== "resolved";
+const indicatorLabels = {
+  protected: ["Protected violations", "보호 위반"], outside: ["Out-of-scope changes", "허용 범위 위반"],
+  architecture: ["Architecture violations", "아키텍처 위반"], requirements: ["Required check failures", "필수 요구사항 실패"],
+  unrun: ["Required checks not run", "필수 검증 미실행"], stale: ["Stale evidence", "오래된 검증 근거"],
+  judgment: ["User judgment needed", "사용자 판단 필요"], pending: ["Other checks needed", "기타 검증 필요"],
+};
 
 export function verificationViews({ request, render, navigate, state, element, group, card, button, list, disclosure, openLocation,
-  openContract, openArena, reviewContract }) {
+  openContract, openArena, reviewContract, sourceLines }) {
   let selected = "", arenaId = "", busy = false, detail = "", note = "", judging = false, exported = null, includeNotes = false, approveTests = false;
+  let indicatorDetail = "", chosenDiff = null, loadedDiff = null, revealAfterRender = "";
   const filters = {};
   const small = (text) => element("p", "small muted", text);
   const code = (text) => element("code", "path", text);
   const row = (...nodes) => group("div", "row", ...nodes);
   const chip = (key) => element("span", "chip " + (["passed", "verified", "resolved"].includes(key) ? "success" :
-    key === "failed" ? "error" : ["stale", "incomplete", "blocking", "unverified", "inconclusive", "manual-review-required"].includes(key) ? "warning" : ""), name(key));
+    ["failed", "blocked"].includes(key) ? "error" : ["stale", "incomplete", "blocking", "unverified", "inconclusive", "manual-review-required"].includes(key) ? "warning" : ""), name(key));
   const rerender = () => void render();
   function reset(id, arena = "") {
     selected = id; arenaId = arena; detail = ""; note = ""; judging = false; exported = null; approveTests = false;
+    indicatorDetail = ""; chosenDiff = null; loadedDiff = null; revealAfterRender = "";
     for (const key of Object.keys(filters)) delete filters[key];
   }
   function guard(label, action, primary = false) {
@@ -90,7 +101,22 @@ export function verificationViews({ request, render, navigate, state, element, g
   }
   function inspect(id, judgment = false) {
     detail = id; note = ""; judging = judgment;
-    void render().then(() => document.querySelector("#verification-evidence")?.scrollIntoView({ block: "nearest" }));
+    revealAfterRender = "verification-evidence";
+    rerender();
+  }
+  function reveal(id, scroll = true) {
+    const panel = document.getElementById(id);
+    if (panel) {
+      panel.tabIndex = -1;
+      if (scroll) panel.scrollIntoView({ block: "start", behavior: "instant" });
+      panel.focus({ preventScroll: true });
+    }
+  }
+  function showDiff(path, reportId, requirementId) {
+    chosenDiff = { path, reportId, requirementId };
+    loadedDiff = null;
+    revealAfterRender = "verification-diff";
+    rerender();
   }
   const version = ({ stamp, version }) => ({ id: stamp.contractId, revision: stamp.contractRevision, version });
   const selection = ({ stamp }) => ({ id: stamp.contractId, revision: stamp.contractRevision, arenaId: arenaId || undefined });
@@ -133,16 +159,51 @@ export function verificationViews({ request, render, navigate, state, element, g
         const segment = element("span", ""); segment.dataset.status = key; segment.style.flexGrow = count; bar.append(segment);
       }
     }
+    const available = view.overview.indicators.filter(({ count }) => count > 0);
+    const selectedIndicator = available.find(({ kind }) => kind === indicatorDetail);
+    const byId = new Map(view.gaps.map((gap) => [gap.id, gap]));
+    const related = selectedIndicator?.gapIds.flatMap((id) => byId.has(id) ? [byId.get(id)] : []) ?? [];
+    const indicatorName = ({ kind }) => tr(...indicatorLabels[kind]);
+    const selectIndicator = (entry) => {
+      const ids = entry.gapIds.filter((id) => byId.has(id));
+      if (ids.length === 1 && entry.kind !== "architecture") return inspect(ids[0]);
+      if (!ids.length && entry.kind === "judgment") return openContract(view.stamp.contractId);
+      if (!ids.length && entry.kind === "stale") return reveal("verification-controls");
+      indicatorDetail = entry.kind;
+      revealAfterRender = "verification-indicator-detail";
+      rerender();
+    };
+    const selectedPanel = selectedIndicator && Object.assign(group("div", "trace-card stack",
+      element("h3", "", indicatorName(selectedIndicator)),
+      related.length > 0 && list(related.map((gap) => {
+        const requirement = view.coverage.find(({ id }) => id === gap.requirementId);
+        const label = requirement?.title ?? titleOf(gap);
+        return row(chip(gap.status), button(label + (gap.paths[0] ? " · " + gap.paths[0] : ""), () => inspect(gap.id)));
+      }), ""),
+      selectedIndicator.kind === "architecture" && group("div", "stack",
+        list((view.architecture?.violations ?? []).map(({ location, ruleId }) =>
+          button(ruleId + " · " + location.file + ":" + location.line, () => openLocation(location.file, location.line))), ""),
+        button(tr("Open Architecture Guardian", "Architecture Guardian 열기"), () => navigate("architecture")))),
+      { id: "verification-indicator-detail" });
     const exceptions = view.gaps.filter(({ status }) => status === "accepted-exception").length;
     return group("section", "panel pad stack verification-overview",
       group("div", "verification-heading", group("div", "", small(tr("Change Contract", "변경 계약") + " · " +
-        tr("revision ", "리비전 ") + view.stamp.contractRevision), element("h2", "", view.contract.title)), chip(view.status)),
+        tr("revision ", "리비전 ") + view.stamp.contractRevision), element("h2", "", view.contract.title)), chip(view.overview.status)),
+      group("div", "verification-issues stack",
+        group("div", "verification-heading", element("h3", "", tr("Current verification", "현재 검증 상태")),
+          small(view.overview.blocking + tr(" blocking items", "개 차단 항목"))),
+        available.length > 0 && row(...available.map((entry) => {
+          const control = button(indicatorName(entry) + " · " + entry.count, () => selectIndicator(entry), "verification-indicator");
+          control.dataset.kind = entry.kind;
+          return control;
+        })),
+        selectedPanel),
       group("div", "verification-heading",
         group("div", "verification-total", element("strong", "", c.verified + " / " + c.required),
           element("span", "muted", tr("required requirements verified", "필수 요구사항 검증"))),
         small(tr("Optional ", "선택 ") + c.optional + " · " + tr("Accepted exceptions ", "수용된 예외 ") + exceptions)),
       c.required ? bar : small(tr("This contract has no required condition to count.", "집계할 필수 요구사항이 없습니다.")),
-      group("div", "verification-metrics", ...metrics.map(([key, count]) =>
+      group("div", "verification-metrics", element("strong", "", tr("Requirement counts", "요구사항 집계")), ...metrics.map(([key, count]) =>
         group("div", "verification-metric", element("span", "verification-dot"), element("span", "", count + " " + name(key))))));
   }
   function brief(view) {
@@ -299,6 +360,9 @@ export function verificationViews({ request, render, navigate, state, element, g
       requirement && small(requirement.title + " · " + requirement.id), small(gap.reason), small(recommended(gap, requirement)),
       code(gap.stamp.fingerprint ?? tr("Snapshot unavailable", "스냅샷 확인 불가")), gap.symbol && code(gap.symbol),
       row(...gap.paths.slice(0, 6).map((file) => button(file, () => openLocation(file, gap.line ?? 1))),
+        ...(view.stamp.reportId ? view.changes : []).filter(({ path, from }) => gap.paths.includes(path) || gap.paths.includes(from)).slice(0, 4)
+          .map(({ path }) => button(tr("View verified diff", "검증 변경 비교") + " · " + path,
+            () => showDiff(path, view.stamp.reportId, gap.requirementId))),
         (gap.next === "inspect-code" || gap.basis === "candidate") && button(tr("Open Impact Analysis", "영향 분석 열기"), () => navigate("impact")),
         gap.next === "inspect-scope" && button(tr("Open workspace overview", "워크스페이스 개요 열기"), () => navigate("overview")),
         gap.next === "manual-review" && button(tr("Record manual review in contract", "계약에서 수동 검토 기록"), () => openContract(view.stamp.contractId)),
@@ -318,6 +382,37 @@ export function verificationViews({ request, render, navigate, state, element, g
         list(recorded.map((event) => group("div", "trace-card", small(event.createdAt + " · " + name(event.kind)), event.evidenceIds.length && code(event.evidenceIds.join(", ")),
           event.note && small(event.note))), "")));
     panel.id = "verification-evidence";
+    return panel;
+  }
+  async function diffPanel(view) {
+    if (!chosenDiff) return null;
+    const choice = chosenDiff;
+    const current = view.fresh && view.stamp.reportId && choice.reportId === view.stamp.reportId;
+    let result = { status: "stale" };
+    if (current) {
+      result = loadedDiff ?? await request("verification_diff", { input: { id: view.stamp.contractId,
+        revision: view.stamp.contractRevision, reportId: choice.reportId, path: choice.path } });
+      if (chosenDiff === choice) loadedDiff = result;
+    }
+    const requirement = view.coverage.find(({ id }) => id === choice.requirementId);
+    const diff = result.status === "available" && result.fingerprint === view.stamp.fingerprint && result.diff;
+    const panel = card(tr("Verified file change", "검증한 파일 변경"),
+      row(code((result.from ? result.from + " → " : "") + choice.path),
+        button(tr("Close diff", "변경 비교 닫기"), () => { chosenDiff = null; loadedDiff = null; rerender(); })),
+      requirement && small(requirement.title),
+      result.status === "stale" || result.status === "available" && !diff ?
+        small(tr("This report and the current source no longer match. Revalidate to view a current diff.",
+          "이 보고서와 현재 소스가 일치하지 않습니다. 현재 변경을 보려면 다시 검증하세요.")) :
+        diff ? group("div", "stack",
+          small(tr("Current source and approved baseline matched", "현재 소스 및 승인 기준점 일치") + " · " +
+            name(result.kind) + " · " + name(result.classification) + " · " + tr("line ", "줄 ") + diff.changedFrom),
+          group("div", "columns",
+            group("div", "stack", element("h3", "", tr("Approved baseline", "승인 기준점")), sourceLines(diff.before, diff.startLine, diff.changedFrom, diff.oldChangedTo, "removed")),
+            group("div", "stack", element("h3", "", tr("At verification", "검증 시점")), sourceLines(diff.after, diff.startLine, diff.changedFrom, diff.newChangedTo, "added"))),
+          diff.clipped && small(tr("The excerpt shows the start of the change.", "변경 구간의 시작부터 일부 줄을 표시합니다."))) :
+          small(tr("Matching source text is unavailable for this change. The report retains its recorded evidence.",
+            "이 변경에 일치하는 소스 본문을 사용할 수 없습니다. 보고서에 기록된 근거를 확인할 수 있습니다.")));
+    panel.id = "verification-diff";
     return panel;
   }
   function downloads(view) {
@@ -379,12 +474,16 @@ export function verificationViews({ request, render, navigate, state, element, g
     const result = await request("verification_snapshot", { input: { id: selected, revision: contract.revision, arenaId: arenaId || undefined } });
     const controls = baseline(result, data.approved);
     controls.id = "verification-controls";
+    const diff = await diffPanel(result);
     return group("div", "stack", toolbar, summary(result), brief(result), controls,
       result.arena && !result.arena.revealed && small(tr("The selected Arena review is still sealed.", "선택한 Arena 검토는 봉인 상태입니다.")),
-      gapList(result), evidencePanel(result), matrix(result),
+      gapList(result), evidencePanel(result), diff, matrix(result),
       card(tr("Linked verification", "연결된 검증 결과"),
         disclosure(tr("Observed changes", "실제 변경") + " · " + (result.changeCount ?? "—"),
-          list(result.changes.map(({ path, from, kind, classification }) => code((from ? from + " → " : "") + path + " · " + (classification ?? kind))), "")),
+          list(result.changes.map(({ path, from, kind, classification }) =>
+            row(code((from ? from + " → " : "") + path + " · " + (classification ?? kind)),
+              result.stamp.reportId && button(tr("View verified diff", "검증 변경 비교") + " · " + path,
+                () => showDiff(path, result.stamp.reportId)))), "")),
         disclosure("Architecture Guardian" + " · " + (result.architecture?.violationCount ?? "—"),
           list((result.architecture?.violations ?? []).map(({ location, ruleId }) =>
             button(ruleId + " · " + location.file + ":" + location.line, () => openLocation(location.file, location.line))), ""),
@@ -398,6 +497,20 @@ export function verificationViews({ request, render, navigate, state, element, g
   }
   return {
     view, editing: () => busy || judging || approveTests,
+    mounted(previousFocus) {
+      const target = revealAfterRender;
+      revealAfterRender = "";
+      if (target) reveal(target);
+      else if (["verification-evidence", "verification-diff", "verification-indicator-detail"].includes(previousFocus)) {
+        reveal(previousFocus, false);
+      }
+    },
     open(id, arena, reviewTests = false) { reset(id, arena); approveTests = reviewTests; navigate("verification"); },
+    openDiff(id, path, reportId, requirementId) {
+      reset(id);
+      chosenDiff = { path, reportId, requirementId };
+      revealAfterRender = "verification-diff";
+      navigate("verification");
+    },
   };
 }

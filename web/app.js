@@ -604,11 +604,12 @@ function agents() {
 }
 
 const openVerification = (...args) => verificationUI.open(...args);
+const openVerificationDiff = (...args) => verificationUI.openDiff(...args);
 const arenaUI = arenaViews({ request, render, navigate: nav, state, element, group, card, button, list, disclosure, openLocation, openVerification });
 const contractUI = contractViews({ request, render, navigate: nav, state, element, group, card, button, list, disclosure, openLocation, openArena: arenaUI.fromContract,
-  openVerification });
+  openVerification, openVerificationDiff });
 const verificationUI = verificationViews({ request, render, navigate: nav, state, element, group, card, button, list, disclosure, openLocation,
-  openContract: contractUI.open, openArena: arenaUI.open, reviewContract: arenaUI.fromContract });
+  openContract: contractUI.open, openArena: arenaUI.open, reviewContract: arenaUI.fromContract, sourceLines });
 const workflow = workflowView({ request, render, navigate: nav, state, element, group, card, button, list, disclosure, openLocation,
   contractUI, verificationUI, openArena: arenaUI.fromContract });
 const shared = collaborationViews({ request, render, refresh, navigate: nav, state, element, group, card, button, list, disclosure, time, openContract: contractUI.forTask });
@@ -655,7 +656,11 @@ async function render() {
     const views = { workflow: workflow.view, overview, map: codeMap, impact, live, verify: guardian, contracts: contractUI.changeContract, arena: arenaUI.view, verification: verificationUI.view,
       ...analysis, ...shared, agents: () => shared.agents(agents()) };
     const content = await views[state.view]();
-    if (id === renderId) outlet.replaceChildren(head, content);
+    if (id === renderId) {
+      const focused = document.activeElement?.id;
+      outlet.replaceChildren(head, content);
+      if (state.view === "verification") verificationUI.mounted(focused);
+    }
   } catch (error) {
     if (id === renderId) outlet.replaceChildren(head, element("p", "notice error", error.message));
   }
