@@ -14,9 +14,10 @@
 - 0.9 릴리스 후보는 Define / Develop / Verify, 안내형 Inventory 데모, 통합 검증의 우선 항목을 제공한다. 실제 Windows 배포와 보존 시험은 검증 보고서에서 확인할 수 있다. [0.9 검증](0.9_VALIDATION.md)
 - 0.9.1의 선택 기능 Mindy는 중요한 프로젝트 상태를 데스크톱에 표시하고 관련 검증 화면을 연다. PNG와 상태별 포즈 시트로 외형을 교체할 수 있다. [Mindy 사용법](DESKTOP_COMPANION.md)
 - 1.0은 기존 기능의 안정화, Windows 배포 검증 및 GenHacks 제출 준비에 집중했다. [1.0 검증](1.0_VALIDATION.md) · [출시 체크리스트](RELEASE_CHECKLIST.md)
+- 1.0.2는 간편·전문가 모드, 실제 프로젝트 기반 계약 초안, 두 언어의 검증 설명과 코드 비교 개선을 제공한다. [검증 기록](1.0.2_VALIDATION.md)
 
 ## 다음 개발 단계
 
 1. 실제 신규 개발자의 첫 사용, Windows 10, 다중 모니터, 서명 및 교차 공급자 Arena 검증을 추적한다.
-2. 다음 버전에서 대규모 저장소 성능과 프로젝트 컴파일러 진단 호환성을 검토한다.
+2. 기존 Arena와 검증 근거를 활용해 구현 전 제안을 비교하는 최소 기능을 검토한다. 대규모 저장소 성능과 프로젝트 컴파일러 진단 호환성도 계속 추적한다. [1.1 해결책 비교 설계](ARENA_SOLUTION_COMPARISON_DESIGN.md)
 3. Orca 연동, Java·C#·Python 분석, Mindy 추가 커스터마이징 및 기타 플랫폼은 향후 후보로 둔다. [기존 벤치마크](BENCHMARK.md)

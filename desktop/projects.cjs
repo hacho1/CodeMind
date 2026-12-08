@@ -89,10 +89,12 @@ async function inspectProject(path) {
 }
 
 class Registry {
-  constructor(directory) {
+  constructor(directory, systemLanguage = "en") {
     this.directory = directory;
     this.path = join(directory, "workspaces.json");
-    this.data = { version: 1, projects: [], preferences: { language: "en", theme: "dark" }, companion: normalSettings() };
+    this.data = { version: 1, projects: [], preferences: {
+      language: /^ko(?:-|$)/i.test(systemLanguage) ? "ko" : "en", theme: "dark", mode: "simple",
+    }, companion: normalSettings() };
   }
 
   async load() {
@@ -104,7 +106,7 @@ class Registry {
       this.data.projects = saved.projects.filter((p) => p && /^[0-9a-f]{24}$/.test(p.id) && typeof p.root === "string" &&
         isAbsolute(p.root) && typeof p.name === "string" && p.name.length <= 90 && Number.isFinite(p.opened)).map((p) =>
         ({ id: p.id, root: p.root, name: p.name, opened: p.opened, favorite: !!p.favorite, demo: !!p.demo, settings: projectSettings(p.settings) }));
-      this.data.preferences = this.preferences(saved.preferences ?? {});
+      this.data.preferences = this.preferences(saved.preferences ?? {}, { ...this.data.preferences, mode: "expert" });
       this.data.companion = normalSettings(saved.companion);
     } catch {
       // Keep an unreadable registry available for recovery when the next setting is saved.
@@ -114,8 +116,12 @@ class Registry {
     }
   }
 
-  preferences(value) {
-    return { language: value.language === "ko" ? "ko" : "en", theme: value.theme === "light" ? "light" : "dark" };
+  preferences(value, previous = this.data.preferences) {
+    return {
+      language: ["en", "ko"].includes(value.language) ? value.language : previous.language,
+      theme: ["light", "dark"].includes(value.theme) ? value.theme : previous.theme,
+      mode: ["simple", "expert"].includes(value.mode) ? value.mode : previous.mode,
+    };
   }
 
   async save() {

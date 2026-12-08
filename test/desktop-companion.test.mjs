@@ -58,6 +58,7 @@ test("Mindy uses real Inventory evidence, restricted windows and restart-safe us
   { skip: process.platform !== "win32", timeout: 230_000 }, async (t) => {
     const root = await realpath(process.env.CODEMIND_TEST_ROOT ?? tmpdir());
     const profile = await mkdtemp(join(root, "CodeMind Mindy 검증 "));
+    await writeFile(join(profile, "workspaces.json"), JSON.stringify({ version: 1, projects: [], preferences: { language: "en", theme: "dark" } }));
     const demo = join(profile, "demo-workspace");
     const env = { ...process.env, CODEMIND_USER_DATA: profile, CODEMIND_DESKTOP_NO_SHOW: "1" };
     if (packaged) {

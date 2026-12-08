@@ -1,28 +1,28 @@
 <img src="docs/images/codemind-logo.png" alt="" width="64" height="64">
 
-# CodeMind 1.0.1
+# CodeMind 1.0.2
 
 **AI writes. AI reviews. Evidence decides. You approve.** · [한국어](README.ko.md)
 
 CodeMind is a local Windows desktop tool for approving the scope of an AI coding task, verifying the actual edits, and making an evidence-based decision. An agent can say it is done before a required test runs. CodeMind shows which declared checks have evidence and which still need attention.
 
-![CodeMind 1.0.1 Unified Verification showing a protected change and a required Inventory test awaiting execution](docs/images/codemind-1.0.1-verification-blocked.png)
+![CodeMind Simple Mode with the managed Inventory walkthrough and task steps](docs/images/codemind-1.0.2-simple-en-dark.png)
 
 ## Windows builds
 
-Windows x64 installer and portable builds are prepared for CodeMind 1.0.1. Public release is pending. [Release notes and SHA-256](docs/1.0.1_RELEASE_NOTES.md) · [Installation](docs/INSTALLATION.md)
+CodeMind 1.0.2 targets Windows x64. Public release is pending. [Release notes](docs/1.0.2_RELEASE_NOTES.md) · [Build verification and SHA-256](docs/1.0.2_VALIDATION.md) · [Installation](docs/INSTALLATION.md)
 
 ## Define · Develop · Verify
 
-1. **Define.** Write a change contract with allowed paths, protected code and acceptance checks. Approve the scope and baseline before editing.
+1. **Define.** Open **New task**, apply a draft template, choose actual project paths, and review the acceptance checks. Approve the scope and baseline before editing. [Smart Contract](docs/SMART_CONTRACT.md)
 2. **Develop.** Use the approved instructions, see which files changed, and inspect the priority impact candidates. Connect agents through Agent Hub when needed. [MCP setup](docs/MCP_SETUP.md)
-3. **Verify.** Compare current changes with the contract, architecture rules, diagnostics and approved tests. Unified Verification shows missing checks, failures and stale evidence. Review what will run and record your judgment. [Change Contract](docs/CHANGE_CONTRACT.md) · [Unified Verification](docs/BLIND_SPOT_DETECTOR.md)
+3. **Verify.** Open **Verification results** to see blocking changes and missing tests, compare code, and approve the exact run you want. Record your judgment against current evidence. [Change Contract](docs/CHANGE_CONTRACT.md) · [Unified Verification](docs/BLIND_SPOT_DETECTOR.md)
 
 Code Map resolves TypeScript file and symbol relationships. Arena adds optional independent review, while Mindy can show current verification status and open the corresponding view. Mindy starts disabled and supports a custom PNG or 4 × 2 pose sheet. [Arena](docs/ARENA.md) · [Mindy](docs/DESKTOP_COMPANION.md)
 
 ## What was verified
 
-Version 1.0.1 makes blocking changes visible above the requirement counts, follows the active contract revision in the guide, and opens observed code changes from evidence. Three AI role walkthroughs informed the patch. The Windows regression, upgrade and exploratory test records are available. [1.0.1 validation](docs/1.0.1_VALIDATION.md) · [Usability evaluation](docs/USABILITY_EVALUATION.md)
+Simple Mode starts on the guided task flow. Expert Mode keeps the full analysis and collaboration sidebar. Change English or Korean from Settings while the workspace is open. [Workspace modes](docs/USER_MODES.md) · [Localization](docs/LOCALIZATION.md) · [Usability evaluation](docs/USABILITY_EVALUATION.md)
 
 On three earlier synthetic tasks, a single AI review surfaced 4/4 expected items and Arena surfaced 3/4. The omitted item was a required test whose unrun status was already in the review packet. CodeMind 0.8 surfaced that existing gap without a new model call. [0.7 comparison](docs/0.7_VALIDATION.md) · [0.8 verification](docs/0.8_VALIDATION.md) · [Benchmark history](docs/BENCHMARK.md)
 

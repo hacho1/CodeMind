@@ -1,4 +1,4 @@
-import { language } from "/i18n.js";
+import { language, workspaceMode } from "/i18n.js";
 
 const tr = (en, ko) => language === "ko" ? ko : en;
 const revisionOf = ({ id, revision }) => ({ id, revision });
@@ -10,6 +10,7 @@ export function workflowView({ request, render, navigate, state, element, group,
   let busy = false;
   let message = "";
   let freshnessCheck = null;
+  let instructionLanguage = "";
   const small = (text) => element("p", "muted small", text);
   const code = (text) => element("code", "path", text);
   const row = (...items) => group("div", "row", ...items);
@@ -51,75 +52,95 @@ export function workflowView({ request, render, navigate, state, element, group,
   function copyInstructions(contract) {
     const targets = ({ kind, value, check }) => kind + " " + value + (check ? " (" + check + ")" : "");
     const spec = contract.spec;
+    const copy = (en, ko) => (instructionLanguage || language) === "ko" ? ko : en;
     return navigator.clipboard.writeText([
-      "Use CodeMind get_active_contract to confirm " + contract.id + " (revision " + contract.revision + ") before editing.",
-      "Request: " + spec.request, "Goal: " + spec.goal,
-      "Allowed: " + (spec.scope.mode === "unrestricted" ? "unrestricted" : spec.scope.targets.map(targets).join(", ")),
-      "Protected: " + (spec.protected.map(targets).join(", ") || "none specified"),
-      "Requirements:", ...spec.requirements.map(({ id, required, title, description }) =>
-        "- " + id + " " + (required ? "[required] " : "[optional] ") + title + (description ? " — " + description : "")),
-      "Report the changes and checks you actually ran. Return the result to the user for verification.",
+      copy("Before editing, verify the approved CodeMind contract with get_active_contract.", "편집 전에 get_active_contract로 CodeMind의 승인된 변경 계약을 확인하세요."),
+      contract.id + " · " + copy("Revision ", "리비전 ") + contract.revision,
+      copy("Original request", "최초 요청"), spec.request,
+      copy("Goal", "목표"), spec.goal,
+      copy("Allowed changes", "수정 허용 범위"), spec.scope.mode === "read-only" ? copy("Read-only. No file changes are authorized.", "읽기 전용입니다. 수정 권한이 부여되지 않았습니다.") :
+        spec.scope.mode === "unrestricted" ? copy("Unrestricted", "제한 없음") : spec.scope.targets.map(targets).join(", "),
+      copy("Protected targets", "보호 대상"), spec.protected.map(targets).join(", ") || copy("None specified", "지정된 대상 없음"),
+      copy("Requirements", "완료 조건"), ...spec.requirements.map(({ id, required, title, description }) =>
+        "- " + id + " " + (required ? copy("[required] ", "[필수] ") : copy("[optional] ", "[선택] ")) + title + (description ? " — " + description : "")),
+      copy("Report the actual changes and checks performed. Refer execution and final judgment to the user.",
+        "실제 변경과 실행한 검증만 기록하세요. 테스트 실행 승인과 최종 판단은 사용자에게 요청하세요."),
     ].join("\n")).then(() => tr("Development instructions copied.", "개발 지시를 복사했습니다."));
   }
 
-  function contractStages(contract, snapshot) {
+  function contractStages(contract, snapshot, walkthroughOwnsActivation) {
     const decision = contract?.accepted;
     const approved = Boolean(contract?.approvedAt && contract.status !== "cancelled");
     const active = contract?.status === "active" || contract?.status === "revision-requested";
     const needsActivation = contract?.status === "approved";
     const changed = snapshot?.changeCount ?? null;
     const verified = snapshot?.fresh && snapshot.status === "verified";
-    const boundary = snapshot?.coverage.find((entry) => entry.implicit);
-    const blocked = snapshot?.fresh && boundary?.status === "failed";
+    const boundaryCount = snapshot?.overview.indicators.filter(({ kind }) => kind === "protected" || kind === "outside")
+      .reduce((count, item) => count + item.count, 0) ?? 0;
+    const blocked = snapshot?.fresh && boundaryCount > 0;
     const running = state.data.activity.sessions.filter(({ state }) => state === "running");
     const openContract = () => contractUI.open(contract.id);
     const openVerification = () => verificationUI.open(contract.id);
     const testFiles = snapshot ? [...new Set(snapshot.coverage.filter(({ check }) => check === "tests").flatMap(({ paths }) =>
       paths.filter((file) => state.data.testPolicy.files.includes(file))))] : [];
     const canCheck = active && snapshot?.stamp.fingerprint && !snapshot.busy && contract.scopeMatches;
+    const simple = workspaceMode === "simple";
+    const copyChoice = element("select", "");
+    copyChoice.setAttribute("aria-label", tr("Development instruction language", "개발 지시 언어"));
+    for (const [value, label] of [["en", tr("English", "영어")], ["ko", tr("Korean", "한국어")]]) {
+      const option = element("option", "", label);
+      option.value = value;
+      copyChoice.append(option);
+    }
+    copyChoice.value = instructionLanguage || language;
+    copyChoice.addEventListener("change", () => { instructionLanguage = copyChoice.value; });
     const verifyStatus = snapshot?.status === "stale" ? tr("Current evidence needed", "최신 근거 필요") :
       decision?.exception ? tr("Accepted with exception", "예외 수용") :
       decision && snapshot?.fresh ? tr("Accepted by user", "사용자 수용") :
       verified ? tr("Ready for judgment", "사용자 판단 대기") :
       approved ? tr("Verification pending", "검증 필요") : tr("Awaiting approval", "승인 대기");
     return group("div", "workflow-stages",
-      stage(tr("Define", "Define · 정의"), approved ? tr("Approved", "승인됨") : tr("Approval needed", "승인 필요"), approved,
+      stage(simple ? tr("1. Set up the task", "1. 작업 설정") : tr("Define", "정의"), approved ? tr("Approved", "승인됨") : tr("Approval needed", "승인 필요"), approved,
         contract ? group("div", "trace-card", element("strong", "", contract.spec.title), small(contract.spec.goal),
           small(tr("Protected targets ", "보호 대상 ") + contract.spec.protected.length + " · " +
             tr("Required checks ", "필수 검증 ") + contract.spec.requirements.filter(({ required }) => required).length)) :
           small(tr("Register a task or write a contract with a goal, allowed edits, protected targets and required checks.",
             "작업을 등록하거나 목표, 허용 범위, 보호 대상과 완료 조건을 계약에 정하세요.")),
-        row(link(tr("Task Center", "작업 센터"), "tasks"),
+        row(!simple && link(tr("Task Center", "작업 센터"), "tasks"),
           contract && button(tr("Open change contract", "변경 계약 열기"), openContract, approved ? "" : "primary"),
           button(tr("New change contract", "새 변경 계약"), contractUI.newDraft, contract ? "" : "primary"))),
-      stage(tr("Develop", "Develop · 개발"), blocked ? tr("Violation observed", "위반 확인") :
+      stage(simple ? tr("2. Develop with AI", "2. AI 개발") : tr("Develop", "개발"), blocked ? tr("Violation observed", "위반 확인") :
         needsActivation ? tr("Activation needed", "계약 활성화 필요") : changed > 0 ? tr("Changes observed", "변경 확인") :
           approved ? tr("Ready to develop", "개발 준비") : tr("Awaiting approval", "승인 대기"),
         Boolean(changed > 0 && snapshot.fresh && !blocked),
-        small(running.length ? tr("Running MCP sessions ", "실행 중인 MCP 세션 ") +
+        small(running.length ? tr("Open MCP sessions ", "연결된 MCP 세션 ") +
           running.map(({ client }) => client || tr("Unknown client", "미확인 클라이언트")).join(", ") :
           tr("No running MCP session observed for this project.", "이 프로젝트에서 실행 중인 MCP 세션이 감지되지 않았습니다.")),
         changed !== null && group("div", "trace-card", element("strong", "", changed + tr(" changed paths", "개 변경 경로")),
           changed > 0 && list(snapshot.changes.slice(0, 3).map(({ path }) =>
             button(path, () => openLocation(path, 1), "path")), ""),
           !snapshot.fresh && small(tr("Revalidate before relying on contract classifications.", "계약 충족 여부는 재검증 후 확인하세요."))),
-        row(link(tr("Agent Hub", "에이전트 허브"), "agents"), link(tr("Live Changes", "실시간 변경"), "live"),
-          link(tr("Impact Analysis", "변경 영향 분석"), "impact"),
-          needsActivation && contract.scopeMatches && act(tr("Activate approved contract", "승인된 계약 활성화"), async () => {
+        row(link(simple ? tr("Connect AI", "AI 연결") : tr("Agent Hub", "에이전트 허브"), "agents"),
+          link(simple ? tr("Changes", "변경 내역") : tr("Live Changes", "실시간 변경"), "live"),
+          !simple && link(tr("Impact Analysis", "변경 영향 분석"), "impact"),
+          needsActivation && !walkthroughOwnsActivation && contract.scopeMatches && act(tr("Activate approved contract", "승인된 계약 활성화"), async () => {
             await request("contract_decision", { input: { ...revisionOf(contract), version: contract.version, action: "activate" } });
           }, "primary"),
-          active && act(tr("Copy development instructions", "개발 지시 복사"), () => copyInstructions(contract)))),
-      stage(tr("Verify", "Verify · 검증"), verifyStatus, Boolean(verified && decision && !decision.exception),
+          active && copyChoice, active && act(tr("Copy development instructions", "개발 지시 복사"), () => copyInstructions(contract)))),
+      stage(simple ? tr("3. Verify results", "3. 결과 검증") : tr("Verify", "검증"), verifyStatus, Boolean(verified && decision && !decision.exception),
         snapshot && element("p", "", snapshot.counts.verified + " / " + snapshot.counts.required +
           tr(" required checks verified", " 필수 조건 검증 완료")),
-        small(tr("Inspect architecture, evidence and outstanding checks before recording your decision.",
-          "아키텍처, 근거와 미실행 검증을 확인하고 최종 판단을 기록하세요.")),
+        snapshot?.overview.blocking > 0 && element("p", blocked ? "error" : "warning",
+          snapshot.overview.blocking + tr(" items block verification", "개 항목 때문에 검증 완료할 수 없음") +
+          (blocked ? " · " + boundaryCount + tr(" scope or protection violations", "개 수정 범위 또는 보호 위반") : "")),
+        small(tr("Inspect code structure, evidence and outstanding checks before recording your decision.",
+          "코드 구조, 검증 근거와 남은 검증을 확인하고 최종 판단을 기록하세요.")),
         row(approved && button(tr("Open Unified Verification", "통합 검증 열기"), openVerification, "primary"),
           canCheck && act(tr("Revalidate without tests", "테스트 없이 재검증"), async () => {
             await request("contract_validate", { input: { ...revisionOf(contract), version: contract.version }, runTests: false });
           }),
-          link(tr("Architecture Guardian", "아키텍처 검증"), "architecture"),
-          testFiles.length > 0 && active && button(tr("Review approved tests", "승인된 테스트 확인"), () => verificationUI.open(contract.id, "", true)),
+          !simple && link(tr("Architecture Guardian", "코드 구조 검사"), "architecture"),
+          testFiles.length > 0 && active && button(tr("Review tests before running", "테스트 실행 전 확인"), () => verificationUI.open(contract.id, "", true)),
           approved && button(tr("Record user decision", "사용자 판단 기록"), openContract),
           snapshot?.fresh && contract.reportId && button(tr("Optional Arena review", "선택형 Arena 검토"), () => openArena(contract.id, contract.revision)))));
   }
@@ -138,7 +159,7 @@ export function workflowView({ request, render, navigate, state, element, group,
       diagnose: demo.scenario === "violation"
         ? [tr("Repair protected pricing edit", "보호 가격 계산 수정 복구"), tr("Compare the protected path, then restore its original price calculation.", "보호 경로를 확인하고 원래 가격 계산을 복구하세요.")]
         : [tr("Review required test", "필수 테스트 확인"), tr("The verification report records a required test that has not run.", "검증 보고서에 아직 실행하지 않은 필수 테스트가 있습니다.")],
-      test: [tr("Authorize and run test", "테스트 승인 및 실행"), tr("Run the approved Inventory test and collect its result.", "승인된 Inventory 테스트를 실행하고 결과를 수집하세요.")],
+      test: [tr("Authorize and run test", "테스트 승인 및 실행"), tr("Allow this run of the listed Inventory test and collect its actual result.", "표시된 Inventory 테스트의 이번 실행을 승인하고 실제 결과를 확인하세요.")],
       review: [tr("Review verification result", "검증 결과 확인"), tr("Check that test execution evidence resolved the missing-test gap.", "테스트 실행 근거로 미실행 사각지대가 해소됐는지 확인하세요.")],
       decide: [tr("Accept walkthrough result", "데모 검증 결과 수용"), tr("Record your final decision for the verified source.", "검증한 소스에 대한 최종 판단을 기록하세요.")],
     };
@@ -172,7 +193,9 @@ export function workflowView({ request, render, navigate, state, element, group,
       demo.phase === "complete" && element("p", "success", tr("Your decision was recorded.", "사용자 판단이 저장됐습니다.")),
       snapshot && snapshot.changes.length > 0 && list(snapshot.changes.map(({ path, classification }) =>
         row(button(path, () => openLocation(path, 1), "path"),
-          classification === "protected" && element("span", "chip error", tr("Protected edit", "보호 대상 수정")))), ""),
+          classification === "protected" && element("span", "chip error", tr("Protected edit", "보호 대상 수정")),
+          snapshot.fresh && demo.contract?.reportId && button(tr("Compare file change", "파일 변경 비교"),
+            () => verificationUI.openDiff(demo.contract.id, path, demo.contract.reportId)))), ""),
       violates.length > 0 && element("p", "error", tr("A protected pricing change was observed.", "보호된 가격 계산 변경이 확인됐습니다.")),
       missing && snapshot.fresh && element("p", "warning", tr("Required test not executed", "필수 테스트 미실행") + " · test/inventory.test.mjs"),
       demo.phase === "test" && code("node --test test/inventory.test.mjs"),
@@ -202,7 +225,7 @@ export function workflowView({ request, render, navigate, state, element, group,
       message && group("p", "notice", message),
       demo && walkthrough(demo),
       current && choice(data.items, current.id),
-      contractStages(contract, snapshot));
+      contractStages(contract, snapshot, demo?.phase === "activate" && demo.contract?.id === contract?.id));
   }
 
   let checking = false;

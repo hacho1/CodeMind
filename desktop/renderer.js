@@ -3,6 +3,8 @@ import { labels as mindyLabels, translate as mindyTranslate } from "/mindy-label
 
 const api = window.codeMind;
 const screen = document.querySelector("#screen");
+const workspacePane = document.querySelector("#workspace-pane");
+const page = document.querySelector("#desktop-page");
 const message = document.querySelector("#message");
 let state;
 let route = "welcome";
@@ -13,6 +15,7 @@ let workspaceKey;
 let currentNotice = "";
 let mindyDestination;
 let readyFrame;
+let dashboardPreferencesKey;
 
 const t = (message) => {
   const language = state?.preferences?.language ?? "en";
@@ -64,10 +67,10 @@ async function perform(method, input, done) {
 
 function navigate(next) {
   route = next;
-  workspaceKey = undefined;
   notify("");
   render();
-  document.querySelector("#screen h1, #screen .workspace-bar")?.focus();
+  const heading = next === "workspace" ? workspacePane.querySelector(".workspace-bar") : page.querySelector("h1");
+  if (heading) { heading.tabIndex = -1; heading.focus(); }
 }
 
 function choose(method = "choose", id) {
@@ -160,7 +163,7 @@ function preflight() {
     node("dt", t("Git repository")), node("dd", t(setup.git ? "Folder contains a Git repository marker." : "No Git repository marker.")),
     node("dt", t("Project compiler")), node("dd", setup.projectCompiler ?? t("Not detected")),
     node("dt", t("Bundled analyzer")), node("dd", "TypeScript " + state.engineVersion),
-    setup.workspace && node("dt", "Workspace"), setup.workspace && node("dd", setup.workspace));
+    setup.workspace && node("dt", t("Workspace")), setup.workspace && node("dd", setup.workspace));
   return group("div", "landing narrow", node("h1", t("Project setup")), node("p", setup.root, "path"),
     group("section", "panel", facts,
       setup.missingDependencies && node("p", t("Dependencies are not installed. External types may be unresolved."), "warning"),
@@ -189,6 +192,7 @@ function setWorkspaceStatus(current) {
   const status = projectStatus(current);
   screen.querySelector("#desktop-stage").textContent = status.name;
   screen.querySelector("#desktop-stage").dataset.state = current.status.state;
+  screen.querySelector("#desktop-scope").textContent = status.scope;
   screen.querySelector("#desktop-metrics").textContent = status.metrics;
   const close = screen.querySelector("#close-project");
   close.textContent = t(current.status.state === "indexing" ? "Cancel analysis" : "Close project");
@@ -215,34 +219,54 @@ function demoGuide() {
 
 function renderWorkspace() {
   const current = state.current;
-  if (!current) { route = "welcome"; return render(); }
-  const key = [current.project.id, current.url, current.status.state === "error", state.preferences.language, state.preferences.theme].join(":");
+  if (!current) {
+    workspaceKey = undefined;
+    workspacePane.replaceChildren();
+    return;
+  }
+  const key = [current.project.id, current.url, current.status.state === "error"].join(":");
   if (key === workspaceKey && screen.querySelector("#desktop-stage")) {
+    workspacePane.querySelector("#close-project").textContent = t("Close project");
+    workspacePane.querySelector("#edit-scope").textContent = t("Analysis scope");
+    const guide = workspacePane.querySelector(".demo-guide");
+    if (guide && guide.lang !== state.preferences.language) {
+      const translated = demoGuide();
+      translated.lang = state.preferences.language;
+      translated.open = guide.open;
+      guide.replaceWith(translated);
+    }
     setWorkspaceStatus(current);
+    sendDashboardPreferences();
     return;
   }
   workspaceKey = key;
+  readyFrame = undefined;
+  dashboardPreferencesKey = undefined;
   const { status, project, url } = current;
   const close = button("Close project", () => void perform("close", {}, () => { route = "welcome"; }), "quiet");
   close.id = "close-project";
-  const bar = group("div", "workspace-bar", node("span", "", "signal"),
-    node("span", projectStatus(current).scope), node("span", ""),
-    group("div", "actions", button("Analysis scope", () => {
+  const editScope = button("Analysis scope", () => {
       void perform("inspect", { id: project.id }, (result) => { setup = result; route = "setup"; });
-    }, "quiet"), close));
+    }, "quiet");
+  editScope.id = "edit-scope";
+  const bar = group("div", "workspace-bar", node("span", "", "signal"),
+    node("span", ""), node("span", ""), group("div", "actions", editScope, close));
   bar.tabIndex = -1;
   bar.children[0].id = "desktop-stage";
   bar.children[0].setAttribute("role", "status");
+  bar.children[1].id = "desktop-scope";
   bar.children[2].id = "desktop-metrics";
   if (url && status.state !== "error") {
     const canvas = node("iframe", undefined, "embedded");
-    const params = new URLSearchParams({ lang: state.preferences.language, theme: state.preferences.theme, embed: "1" });
+    const params = new URLSearchParams({ lang: state.preferences.language, theme: state.preferences.theme, mode: state.preferences.mode, embed: "1" });
     canvas.src = url + "/?" + params;
     canvas.title = "CodeMind workspace";
     canvas.setAttribute("sandbox", "allow-scripts allow-same-origin allow-popups allow-downloads");
-    screen.replaceChildren(bar, ...(project.demo ? [demoGuide()] : []), canvas);
+    const guide = project.demo && demoGuide();
+    if (guide) guide.lang = state.preferences.language;
+    workspacePane.replaceChildren(bar, ...(guide ? [guide] : []), canvas);
   } else {
-    screen.replaceChildren(bar, group("div", "landing narrow", node("h1", project.demo ? t("Inventory demo") : project.name),
+    workspacePane.replaceChildren(bar, group("div", "landing narrow", node("h1", project.demo ? t("Inventory demo") : project.name),
       status.error && node("p", status.error, "error"),
       status.state === "error" && button("Retry", () => activate("retry"), "primary")));
   }
@@ -300,16 +324,31 @@ function companionSettings() {
 function preferences() {
   const language = select([["en", t("English")], ["ko", t("Korean")]], state.preferences.language);
   const theme = select([["dark", t("Dark")], ["light", t("Light")]], state.preferences.theme);
-  const apply = () => void perform("preferences", { language: language.value, theme: theme.value });
-  language.addEventListener("change", apply);
-  theme.addEventListener("change", apply);
+  const mode = select([["simple", t("Simple Mode")], ["expert", t("Expert Mode")]], state.preferences.mode);
+  for (const [key, control] of Object.entries({ language, theme, mode })) {
+    control.id = "preference-" + key;
+    control.disabled = busy;
+    control.addEventListener("change", async () => {
+      await perform("preferences", { [key]: control.value });
+      page.querySelector("#" + control.id)?.focus({ preventScroll: true });
+    });
+  }
   return group("div", "landing narrow", node("h1", t("Settings")),
-    group("section", "panel form", label("Language", language), label("Theme", theme)),
+    group("section", "panel form", label("Language", language), label("Theme", theme), label("Workspace mode", mode,
+      "Simple Mode starts with the guided workflow. Expert Mode shows all analysis and collaboration views.")),
     companionSettings(),
     node("p", t("Changing projects keeps existing agent registrations bound to their own project.")),
     node("p", t("Use the workspace settings to review the scope, dependency availability, and test files before analysis.")),
     group("div", "actions", button(state.current ? "Back to workspace" : "Back to home", () => navigate(state.current ? "workspace" : "welcome")),
       button("Open local log folder", () => void perform("logs"), "quiet")));
+}
+
+function sendDashboardPreferences() {
+  const current = state.current;
+  const next = JSON.stringify(state.preferences);
+  if (!current?.url || !readyFrame || dashboardPreferencesKey === next) return;
+  readyFrame.contentWindow.postMessage({ type: "codemind:workspace:preferences", preferences: state.preferences }, current.url);
+  dashboardPreferencesKey = next;
 }
 
 function deliverMindyDestination() {
@@ -327,6 +366,7 @@ window.addEventListener("message", (event) => {
   if (event.data === "codemind:preferences") navigate("settings");
   if (event.data === "codemind:mindy:ready") {
     readyFrame = frame;
+    sendDashboardPreferences();
     deliverMindyDestination();
   }
 });
@@ -337,13 +377,16 @@ function render() {
   document.documentElement.dataset.theme = state.preferences.theme;
   document.body.dataset.route = route;
   document.querySelector("#version").textContent = "v" + state.version;
-  document.querySelector("#bar-project").textContent = state.current?.project.name ?? "";
+  const project = state.current?.project;
+  document.querySelector("#bar-project").textContent = project?.demo && project.name === "Inventory demo" ? t(project.name) : project?.name ?? "";
   document.querySelector("#documentation").textContent = t("Documentation");
   document.querySelector("#settings").textContent = t("Settings");
   document.querySelector("#home").setAttribute("aria-label", t("Home"));
-  if (route === "workspace") { renderWorkspace(); return; }
-  workspaceKey = undefined;
-  screen.replaceChildren(route === "setup" ? preflight() : route === "settings" ? preferences() : welcome());
+  if (route === "workspace" && !state.current) route = "welcome";
+  workspacePane.hidden = route !== "workspace";
+  page.hidden = route === "workspace";
+  renderWorkspace();
+  if (!page.hidden) page.replaceChildren(route === "setup" ? preflight() : route === "settings" ? preferences() : welcome());
 }
 
 document.querySelector("#home").addEventListener("click", () => navigate("welcome"));
@@ -354,6 +397,7 @@ api.subscribe((event) => {
   state = event;
   if (mindyDestination?.projectId !== state.current?.project.id) mindyDestination = undefined;
   if (route === "workspace") render();
+  else renderWorkspace();
   if (route === "settings" && changed && !busy) {
     // Keep the open preferences controls and their focus while new notifications arrive.
     const list = screen.querySelector(".mindy-recent");

@@ -1,28 +1,28 @@
 <img src="docs/images/codemind-logo.png" alt="" width="64" height="64">
 
-# CodeMind 1.0.1
+# CodeMind 1.0.2
 
 **AI writes. AI reviews. Evidence decides. You approve.** · [English](README.md)
 
 CodeMind는 AI가 수정할 범위를 먼저 승인하고, 실제 코드 변경과 테스트 근거를 확인해 사용자가 최종 판단하는 Windows 개발 도구입니다. 에이전트가 완료를 알린 뒤에도 필수 테스트가 남아 있다면 통합 검증에서 바로 확인할 수 있습니다.
 
-![CodeMind 1.0.1 한국어 라이트 테마의 Inventory 안내형 데모](docs/images/codemind-1.0.1-guided-ko-light.png)
+![CodeMind 한국어 라이트 테마의 전문가 모드와 통합 검증](docs/images/codemind-1.0.2-verification-ko-light.png)
 
 ## Windows 배포본
 
-Windows x64용 1.0.1 설치본과 포터블을 준비했습니다. 공개 게시는 대기 중입니다. [릴리스 노트 및 SHA-256](docs/1.0.1_RELEASE_NOTES.md) · [설치 가이드](docs/INSTALLATION.md)
+CodeMind 1.0.2의 배포 대상은 Windows x64입니다. 공개 게시는 대기 중입니다. [릴리스 노트](docs/1.0.2_RELEASE_NOTES.md) · [배포 검증 및 SHA-256](docs/1.0.2_VALIDATION.md) · [설치 가이드](docs/INSTALLATION.md)
 
 ## Define · Develop · Verify
 
-1. **Define.** 작업 목표, 허용 범위, 보호할 파일·심볼, 완료 조건을 정하고 기준점이 담긴 변경 계약을 승인합니다.
-2. **Develop.** 승인된 지시로 작업하고 실제 변경 경로와 영향 후보를 확인합니다. 필요하면 Agent Hub에서 MCP를 연결합니다. [MCP 설정](docs/MCP_SETUP.md)
-3. **Verify.** 현재 변경을 계약 및 아키텍처 규칙과 대조합니다. 미실행 테스트, 실패, 오래된 근거를 살펴보고 실행할 테스트를 명시적으로 승인합니다. 근거를 확인한 뒤 판단을 기록합니다. [변경 계약](docs/CHANGE_CONTRACT.md) · [통합 검증](docs/BLIND_SPOT_DETECTOR.md)
+1. **작업 설정.** 새 작업에서 템플릿을 고른 뒤 실제 수정 파일, 보호 대상, 완료 조건을 확인하고 변경 계약을 승인합니다. [스마트 계약](docs/SMART_CONTRACT.md)
+2. **AI 개발.** 승인된 지시로 작업하고 실제 변경과 영향 후보를 확인합니다. AI 연결 화면에서 로컬 MCP 점검과 에이전트 호출 기록을 살펴볼 수 있습니다. [MCP 설정](docs/MCP_SETUP.md)
+3. **결과 검증.** 보호 위반과 미실행 테스트를 확인하고 변경 코드를 비교합니다. 이번 테스트 실행을 승인하고 현재 검증 근거를 살펴본 뒤 판단을 기록합니다. [변경 계약](docs/CHANGE_CONTRACT.md) · [통합 검증](docs/BLIND_SPOT_DETECTOR.md)
 
 Code Map에서 TypeScript 파일·심볼 관계를 볼 수 있습니다. Arena의 독립 검토와 Mindy의 바탕화면 상태 표시는 선택 기능입니다. Mindy는 기본 비활성화 상태이며 PNG 또는 4 × 2 포즈 시트로 외형을 바꿀 수 있습니다. [Arena](docs/ARENA.md) · [Mindy](docs/DESKTOP_COMPANION.md)
 
 ## 검증 결과와 빠른 시작
 
-1.0.1은 전체 차단 항목을 요구사항 집계 위에 표시하고, 안내형 데모에 현재 계약 상태를 반영하며, 근거에서 실제 코드 변경을 엽니다. 가상 개발자 세 역할의 탐색 테스트를 바탕으로 수정했습니다. Windows 회귀 테스트, 업데이트 및 탐색 테스트 결과를 기록했습니다. [1.0.1 검증](docs/1.0.1_VALIDATION.md) · [사용성 평가](docs/USABILITY_EVALUATION.md)
+간편 모드의 홈에서 작업 설정, AI 개발, 결과 검증을 이어갈 수 있습니다. 전문가 모드에서는 전체 분석과 협업 메뉴를 사용합니다. 앱을 재시작하지 않고 설정에서 한국어와 영어를 바꿀 수 있습니다. [사용자 모드](docs/USER_MODES.md) · [번역 범위](docs/LOCALIZATION.md) · [사용성 평가](docs/USABILITY_EVALUATION.md)
 
 0.7의 합성 과제 세 개에서 단일 검토는 기대 항목 4개 중 4개, Arena는 3개를 찾았습니다. 당시 놓친 필수 테스트의 미실행 상태는 패킷에 이미 있었고, 0.8에서 저장된 근거만으로 이를 표시했습니다. [0.7 비교](docs/0.7_VALIDATION.md) · [0.8 검증](docs/0.8_VALIDATION.md)
 

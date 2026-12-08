@@ -1,9 +1,8 @@
 const options = new URLSearchParams(location.search);
-export const language = options.get("lang") === "en" ? "en" : "ko";
+export let language = options.get("lang") === "en" ? "en" : "ko";
+export const tr = (en, ko) => language === "ko" ? ko : en;
 const embedded = options.get("embed") === "1";
-document.documentElement.lang = language;
-document.documentElement.dataset.theme = options.get("theme") === "light" ? "light" : "dark";
-document.documentElement.dataset.embedded = String(embedded);
+export let workspaceMode = embedded && options.get("mode") === "simple" ? "simple" : "expert";
 
 const messages = new Map([
   ["워크스페이스", "Workspace"],
@@ -14,6 +13,10 @@ const messages = new Map([
   ["도구 메뉴", "Tools"],
   ["설정", "Settings"],
   ["로컬 워크스페이스", "Local workspace"],
+  ["작업 범위를 승인하고 실제 변경과 검증 근거를 확인하세요.", "Approve what can change, then review the actual edits and verification evidence."],
+  ["수정 허용 범위와 보호 조건을 정하고 실제 검증 근거를 검토합니다.", "Define what may change and review the evidence before accepting results."],
+  ["동일한 소스 기준에서 독립 검토 결과와 실제 근거를 비교합니다.", "Compare independent reviews and observed evidence on the same source snapshot."],
+  ["요구사항별 근거와 아직 필요한 검증을 확인합니다.", "See the evidence for each requirement and the checks still needed."],
   ["TypeScript 프로젝트를 분석하고 있습니다.", "Analyzing the TypeScript project…"],
   ["프로젝트 분석 상태, 의존성, 최근 변경을 확인합니다.", "Review index status, dependencies and recent changes."],
   ["컴파일러가 확인한 관계를 따라가며 관련 소스를 살펴봅니다.", "Follow compiler-resolved relationships to their source."],
@@ -521,16 +524,59 @@ const messages = new Map([
 ]);
 
 export const t = (message) => language === "en" ? (messages.get(message) ?? message) : message;
-
-for (const label of document.querySelectorAll("[data-i18n]")) label.textContent = t(label.dataset.i18n);
-if (embedded && language === "ko") {
-  const navNames = {
-    workflow: "안내형 작업 흐름", overview: "개요", map: "코드 맵", impact: "변경 영향 분석", live: "실시간 변경",
-    verify: "변경 검증", contracts: "변경 계약", verification: "통합 검증", arena: "Arena", architecture: "아키텍처 검증", risks: "변경 검토",
-    agents: "에이전트 허브", memory: "프로젝트 기억", tasks: "작업 센터",
-    handoff: "인수인계", context: "컨텍스트 검토", performance: "성능",
-  };
-  for (const item of document.querySelectorAll("nav [data-view]")) {
-    item.lastChild.textContent = " " + navNames[item.dataset.view];
-  }
+const knownErrors = new Map([
+  ["Use the current contract revision.", "현재 변경 계약의 리비전을 사용하세요."],
+  ["Only a draft can be approved.", "초안 상태의 계약만 승인할 수 있습니다."],
+  ["Approve a baseline first.", "변경 전 기준점을 먼저 승인하세요."],
+  ["Project inputs changed. Preview approval again.", "프로젝트가 변경됐습니다. 승인 내용을 다시 미리 보세요."],
+  ["Project inputs changed while capturing the baseline.", "기준점을 저장하는 동안 프로젝트가 변경됐습니다."],
+  ["Select test files authorized in the workspace analysis settings.", "프로젝트 설정에서 실행을 허용한 테스트 파일을 선택하세요."],
+  ["Contract targets must stay inside the project and may not use links or junctions.", "프로젝트 안의 대상을 선택하세요. 링크나 접합점은 지정할 수 없습니다."],
+  ["Wait for the current verification.", "현재 검증이 끝날 때까지 기다리세요."],
+  ["The change no longer appears in this session.", "이 세션의 변경 기록에 해당 파일이 없습니다."],
+  ["Choose at least one target for a restricted scope.", "제한 범위에 수정할 대상을 하나 이상 선택하세요."],
+]);
+export function localizeError(message) {
+  if (language === "en") return message;
+  const known = knownErrors.get(message);
+  if (known) return known;
+  // Validation issue paths and underlying engine diagnostics remain available for troubleshooting.
+  return /^(?:\[|\{)/.test(message) ? "입력 항목을 확인하세요. " + message : message;
 }
+
+const viewNames = {
+  workflow: ["Guided Workflow", "안내형 작업 흐름"], overview: ["Overview", "개요"], map: ["Code Map", "코드 맵"],
+  impact: ["Impact Analysis", "변경 영향 분석"], live: ["Live Changes", "실시간 변경"],
+  verify: ["Change Guardian", "변경 사항 검사"], contracts: ["Change Contract", "변경 계약"],
+  verification: ["Unified Verification", "통합 검증"], arena: ["Arena", "AI 교차 검토"],
+  architecture: ["Architecture Guardian", "코드 구조 검사"], risks: ["Change Inspector", "변경 검토"],
+  agents: ["Agent Hub", "에이전트 허브"], memory: ["Project Memory", "프로젝트 기억"], tasks: ["Task Center", "작업 센터"],
+  handoff: ["Handoff Center", "작업 인수인계"], context: ["Context Inspector", "컨텍스트 검토"], performance: ["Performance", "성능"],
+};
+const simpleNames = {
+  workflow: ["Home", "홈"], contracts: ["Change scope", "변경 범위 설정"], agents: ["Connect AI", "AI 연결"],
+  live: ["Changes", "변경 내역"], verification: ["Verification results", "검증 결과"],
+  arena: ["AI review", "AI 교차 검토"], tasks: ["Task history", "작업 기록"],
+};
+export const viewName = (view, simple = false) => tr(...(simple && simpleNames[view] || viewNames[view]));
+
+export function setPresentation({ language: next, theme, mode } = {}) {
+  if (next === "en" || next === "ko") language = next;
+  if (embedded && (mode === "simple" || mode === "expert")) workspaceMode = mode;
+  const html = document.documentElement;
+  html.lang = language;
+  html.dataset.theme = theme === "light" ? "light" : "dark";
+  html.dataset.embedded = String(embedded);
+  html.dataset.workspaceMode = workspaceMode;
+  for (const label of document.querySelectorAll("[data-i18n]")) label.textContent = t(label.dataset.i18n);
+  for (const nav of document.querySelectorAll(".sidebar nav")) nav.setAttribute("aria-label", tr("Workspace views", "워크스페이스 메뉴"));
+  for (const item of document.querySelectorAll(".sidebar [data-view]")) {
+    item.lastChild.textContent = " " + viewName(item.dataset.view, Boolean(item.closest("#simple-nav")));
+  }
+  const draft = document.querySelector("#simple-new-task");
+  draft.lastChild.textContent = tr(" New task", " 새 작업");
+  document.querySelector("#desktop-preferences").setAttribute("aria-label", t("설정"));
+  document.querySelector("#workspace-mode-label").textContent = workspaceMode === "simple" ? tr("Simple Mode", "간편 모드") : tr("Expert Mode", "전문가 모드");
+}
+
+setPresentation({ theme: options.get("theme") });

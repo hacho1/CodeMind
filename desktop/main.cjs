@@ -323,7 +323,7 @@ async function action(method, input) {
 }
 
 async function createWindow() {
-  registry = new Registry(app.getPath("userData"));
+  registry = new Registry(app.getPath("userData"), app.getPreferredSystemLanguages()[0] ?? app.getLocale());
   await registry.load();
   logLifecycle("desktop-started", { version: app.getVersion(), packaged: app.isPackaged });
   const desktopSession = session.fromPartition("codemind-desktop");

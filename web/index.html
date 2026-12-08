@@ -15,7 +15,16 @@
     <div class="top-status"><span class="chip branch" id="branch"></span><span class="chip index" id="index-status" role="status" data-i18n="분석 중">분석 중</span><button id="analysis-control" type="button" data-i18n="분석 일시 중지">분석 일시 중지</button></div>
   </header>
   <aside class="sidebar">
-    <nav aria-label="Workspace views">
+    <nav id="simple-nav" aria-label="Workspace views">
+      <button type="button" data-view="workflow"><span aria-hidden="true">◫</span> Home</button>
+      <button type="button" id="simple-new-task"><span aria-hidden="true">+</span> New task</button>
+      <button type="button" data-view="agents"><span aria-hidden="true">⇄</span> Connect AI</button>
+      <button type="button" data-view="live"><span aria-hidden="true">◷</span> Changes</button>
+      <button type="button" data-view="verification"><span aria-hidden="true">⌑</span> Verification results</button>
+      <button type="button" data-view="arena"><span aria-hidden="true">◇</span> AI review</button>
+      <button type="button" data-view="tasks"><span aria-hidden="true">☷</span> Task history</button>
+    </nav>
+    <nav id="expert-nav" aria-label="Workspace views">
       <details open><summary data-i18n="워크스페이스">Workspace</summary>
         <button type="button" data-view="workflow" hidden><span aria-hidden="true">▤</span> Guided Workflow</button>
         <button type="button" data-view="overview"><span aria-hidden="true">◫</span> Overview</button>
@@ -40,9 +49,9 @@
       <details open><summary data-i18n="도구 메뉴">Tools</summary>
         <button type="button" data-view="context"><span aria-hidden="true">≡</span> Context Inspector</button>
         <button type="button" data-view="performance"><span aria-hidden="true">◴</span> Performance</button>
-        <button type="button" id="desktop-preferences" hidden><span aria-hidden="true">⚙</span> <span class="nav-name" data-i18n="설정">Settings</span></button>
       </details>
     </nav>
+    <button type="button" id="desktop-preferences" aria-describedby="workspace-mode-label" hidden><span aria-hidden="true">⚙</span> <span class="nav-name" data-i18n="설정">Settings</span><small id="workspace-mode-label"></small></button>
     <div class="sidebar-foot"><span class="light" aria-hidden="true"></span><span id="watch-state" data-i18n="로컬 워크스페이스">로컬 워크스페이스</span></div>
   </aside>
   <main>

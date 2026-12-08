@@ -26,14 +26,17 @@ export const requirement = z.strictObject({
   check: z.discriminatedUnion("kind", [fileCheck, apiCheck, diagnosticCheck, architectureCheck, testsCheck, manualCheck]),
 });
 export const contractSpec = z.strictObject({
-  title: text(140), request: text(1800), goal: text(900), assignee: agentName.exclude(["unknown"]),
+  title: text(140),
+  request: z.string().max(1800).refine((value) => !!value.trim() && !containsSecret(value), "Enter a request without credential values."),
+  goal: text(900), assignee: agentName.exclude(["unknown"]),
   taskId: z.uuid().nullable().default(null),
-  scope: z.strictObject({ mode: z.enum(["unrestricted", "restricted"]), targets: z.array(contractTarget).max(16) }),
+  scope: z.strictObject({ mode: z.enum(["unrestricted", "restricted", "read-only"]), targets: z.array(contractTarget).max(16) }),
   protected: z.array(boundary).max(20),
   requirements: z.array(requirement).min(1).max(16),
 }).superRefine((value, ctx) => {
   if ((value.scope.mode === "restricted") !== (value.scope.targets.length > 0)) {
-    ctx.addIssue({ code: "custom", path: ["scope", "targets"], message: "Choose at least one target for a restricted scope." });
+    ctx.addIssue({ code: "custom", path: ["scope", "targets"], message: value.scope.mode === "restricted" ?
+      "Choose at least one target for a restricted scope." : "Only restricted scope may include allowed targets." });
   }
   const ids = value.requirements.flatMap(({ id }) => id ? [id] : []);
   if (new Set(ids).size !== ids.length) ctx.addIssue({ code: "custom", path: ["requirements"], message: "Requirement IDs must be unique." });

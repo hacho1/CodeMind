@@ -382,7 +382,7 @@ export function evaluateContract(spec: ContractSpec, baseline: ContractBaseline,
     baseline.manifest.sensitive !== now.manifest.sensitive;
   const scope = outside.length ? failed(outside.length + " change(s) outside the authorized scope.", [...outside.slice(0, 9).map(({ path, from, kind }) =>
     fact("file-hash", "Outside authorized scope.", { paths: from ? [from, path] : [path], details: { kind } })), worktree, gitFact]) :
-    spec.scope.mode === "restricted" && (uncertain.length || limitation) ?
+    spec.scope.mode !== "unrestricted" && (uncertain.length || limitation) ?
       { ...unverified("Scope includes unverified change endpoints or coverage gaps.", uncertain.slice(0, 12).map(({ path }) => path)),
         facts: [worktree, gitFact, fact("analysis-limitation", "File coverage has gaps.",
           { paths: now.manifest.holes.slice(0, 12).map(({ path }) => path), details: { holeCount: now.manifest.holeCount, clipped: now.manifest.limited } })] } :

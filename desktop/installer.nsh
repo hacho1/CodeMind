@@ -14,7 +14,11 @@
       Goto codemindRemoveExecutable
     codemindExecutableBusy:
       Pop $0
-      DetailPrint "CodeMind.exe is still in use. Close CodeMind and try uninstalling again."
+      ${if} $LANGUAGE == 1042
+        DetailPrint "CodeMind.exe를 사용 중입니다. CodeMind를 닫고 다시 제거하세요."
+      ${else}
+        DetailPrint "CodeMind.exe is still in use. Close CodeMind and try uninstalling again."
+      ${endif}
       SetErrorLevel 1
       Abort
     codemindExecutableRemoved:

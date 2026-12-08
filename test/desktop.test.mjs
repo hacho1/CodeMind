@@ -59,6 +59,8 @@ test("desktop opens isolated workspaces, verifies MCP and exercises the bundled 
   }
   await mkdir(project);
   await mkdir(unsupported);
+  await mkdir(userData);
+  await writeFile(join(userData, "workspaces.json"), JSON.stringify({ version: 1, projects: [], preferences: { language: "en", theme: "dark" } }));
   async function file(path, body) {
     const target = join(project, path);
     await mkdir(dirname(target), { recursive: true });
@@ -347,7 +349,7 @@ test("desktop opens isolated workspaces, verifies MCP and exercises the bundled 
     await navigate("Unified Verification");
     await frameHeading("Unified Verification").waitFor();
     await contractButton("Prepare missed-test demo");
-    const missingTest = view().locator(".verification-gap").filter({ hasText: "Approved test not run" });
+    const missingTest = view().locator(".verification-gap").filter({ hasText: "Required test not run" });
     await missingTest.getByText("Blocking", { exact: true }).waitFor({ timeout: 30_000 });
     await missingTest.evaluate((element) => element.scrollIntoView({ block: "nearest" }));
     await save("verification-gap");
@@ -401,7 +403,7 @@ test("desktop opens isolated workspaces, verifies MCP and exercises the bundled 
     await window.locator("#desktop-stage[data-state=ready]").waitFor({ timeout: 40_000 });
     await frameHeading("안내형 작업 흐름").waitFor();
     await navigate("코드 맵");
-    await frameHeading("Code Map").waitFor();
+    await frameHeading("코드 맵").waitFor();
     assert.equal(await view().locator("html").getAttribute("lang"), "ko");
     assert.equal(await view().locator("html").getAttribute("data-theme"), "light");
     assert.equal(await view().getByRole("button", { name: "코드 맵", exact: true }).count(), 1);
@@ -409,7 +411,7 @@ test("desktop opens isolated workspaces, verifies MCP and exercises the bundled 
     await save("korean-light");
     await navigate("변경 계약");
     await frameHeading("변경 계약").waitFor();
-    await navigate("Arena");
+    await navigate("AI 교차 검토");
     await view().getByRole("button", { name: "새 Arena 검토", exact: true }).waitFor();
     await navigate("통합 검증");
     await frameHeading("요구사항별 검증 매트릭스").waitFor();
@@ -421,7 +423,7 @@ test("desktop opens isolated workspaces, verifies MCP and exercises the bundled 
     await window.locator("#desktop-stage[data-state=ready]").waitFor({ timeout: 40_000 });
     await frameHeading("안내형 작업 흐름").waitFor();
     await navigate("코드 맵");
-    await frameHeading("Code Map").waitFor();
+    await frameHeading("코드 맵").waitFor();
     assert.equal((await query("architecture", { limit: 4, offset: 0 })).report.violations.total, 1);
     info.scopeFiles = scope.overview.fileCount;
     info.demoFiles = demo.overview.fileCount;

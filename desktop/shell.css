@@ -50,6 +50,7 @@ button.quiet:hover { border-color: var(--border); color: var(--text); }
 .message.error, .error { color: var(--error); }
 .warning { color: var(--warning); }
 main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#workspace-pane, #desktop-page { display: contents; }
 .landing { width: min(920px, calc(100% - 64px)); margin: 0 auto; padding: 64px 0 38px; }
 .landing.narrow { width: min(685px, calc(100% - 64px)); padding-top: 40px; }
 .intro { padding-bottom: 36px; margin-bottom: 31px; border-bottom: 1px solid var(--border); }

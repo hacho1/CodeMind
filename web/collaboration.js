@@ -377,7 +377,7 @@ export function collaborationViews({ request, render, refresh, navigate, state, 
       probeButton.disabled = !readyToProbe;
       probeButton.setAttribute("aria-describedby", "agent-probe-" + profile.id);
       const checkMessage = currentProbe
-        ? probe.tools + " tools · " + probe.milliseconds + " ms · " + time(probe.at)
+        ? probe.tools + tr(" tools · ", "개 도구 · ") + probe.milliseconds + " ms · " + time(probe.at)
         : selected ? tr("Review and apply the preview to enable the local check.", "로컬 점검을 하려면 미리보기를 검토하고 적용하세요.")
           : readyToProbe ? tr("Project registration is ready. Verify the local MCP connection here.", "프로젝트 등록이 완료되었습니다. 여기에서 로컬 MCP 연결을 점검하세요.")
             : config.managed ? tr("Preview and apply a configuration update for this project and scope.", "현재 프로젝트와 분석 범위에 맞춰 설정 변경을 미리 보고 적용하세요.")
@@ -386,19 +386,21 @@ export function collaborationViews({ request, render, refresh, navigate, state, 
       return card(profile.name,
         group("div", "row", element("span", "small muted", provider[profile.id]), element("span", "chip", profile.installed ? t("설치 감지") : t("설치 미감지")),
           element("span", "chip", config.registered ? t("프로젝트 등록됨") : t("프로젝트 미등록")),
-          config.profile && element("span", "chip", config.profile),
+          config.profile && element("span", "chip", { essential: "Essential", collaboration: "Collaboration", full: "Full" }[config.profile]),
           selected && element("span", "chip warning", tr("Awaiting configuration approval", "설정 승인 대기")),
           currentProbe && element("span", "chip success", t("로컬 MCP 확인")),
           profile.lastSuccess && element("span", "chip success", t("에이전트 도구 호출 관측"))),
         group("div", "stack agent-check",
           group("div", "row", element("strong", "", tr("Local connection", "로컬 연결")), probeButton),
           Object.assign(element("p", "small muted", checkMessage), { id: "agent-probe-" + profile.id }),
-          element("strong", "", tr("Tool use in an agent session", "에이전트 세션 도구 사용")),
+          element("strong", "", tr("Observed calls from agent sessions", "에이전트 세션에서 관측된 호출")),
           element("p", "small muted", profile.lastSuccess ? t("최근 실제 성공 ") + time(profile.lastSuccess)
             : tr("No successful call from this agent observed. In a new agent session, ask it to call get_index_status.",
               "이 에이전트의 성공한 호출 기록이 없습니다. 새 에이전트 세션에서 get_index_status 호출을 요청하세요.")),
-          element("p", "small muted", tr("Check sign-in requirements or quota errors in the agent. The local check runs no AI model.",
-            "로그인 필요 여부와 할당량 오류는 에이전트에서 확인하세요. 로컬 점검은 AI 모델을 호출하지 않습니다."))),
+          element("p", "small muted", tr("The local check runs no AI model. Check sign-in and quota in the external app.",
+            "로컬 점검은 AI 모델을 호출하지 않습니다. 로그인과 할당량은 외부 앱에서 확인하세요.")),
+          element("p", "small muted", tr("Work verification comes from the current contract and evidence. MCP activity identifies the reported client name.",
+            "작업 검증은 현재 계약과 검증 근거에서 확인하세요. MCP 활동은 클라이언트가 제공한 이름으로 표시합니다."))),
         element("span", "path", profile.configPath),
         element("p", config.error ? "error small" : "muted small", config.error ??
           (config.registered ? config.valid ? config.writeTools ? t("설정 검증 통과 · 쓰기 허용") : t("설정 검증 통과 · 조회 전용") : t("설정 경로를 확인하세요.") : profile.advice)),

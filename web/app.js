@@ -1,6 +1,6 @@
 import { collaborationViews } from "/collaboration.js";
 import { analysisViews } from "/analysis.js";
-import { language, t } from "/i18n.js";
+import { language, localizeError, setPresentation, t, tr, viewName, workspaceMode } from "/i18n.js";
 import { contractViews } from "/contracts.js";
 import { arenaViews } from "/arena.js";
 import { verificationViews } from "/verification.js";
@@ -12,7 +12,7 @@ const embedded = document.documentElement.dataset.embedded === "true";
 const state = {
   view: embedded ? "workflow" : "map", data: null, mode: "files", node: undefined, query: "", folder: "",
   impactQuery: "", impactId: "", impact: null, impactRevision: 0, impactKind: "", impactView: "priority", impactMs: 0,
-  diff: null, sourceLine: undefined, message: "",
+  diff: null, diffWrap: true, sourceLine: undefined, message: "",
   mapOffset: 0, mapDepth: 1, mapKind: "", mapScope: "project", progress: null,
   graphZoom: 1, graphHistory: [],
 };
@@ -54,36 +54,33 @@ function disclosure(title, ...items) {
 }
 
 const fileName = (path) => path.slice(0, path.lastIndexOf("/")) || ".";
-const clock = new Intl.DateTimeFormat(language, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const makeClock = () => new Intl.DateTimeFormat(language, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+let clock = makeClock();
 const time = (value) => value ? clock.format(new Date(value)) : "—";
-const titles = {
-  workflow: language === "ko" ? ["안내형 작업 흐름", "작업 범위를 승인하고 실제 변경과 검증 근거를 확인하세요."] :
-    ["Guided Workflow", "Approve what can change, then review the actual edits and verification evidence."],
-  overview: ["Overview", t("프로젝트 분석 상태, 의존성, 최근 변경을 확인합니다.")],
-  map: ["Code Map", t("컴파일러가 확인한 관계를 따라가며 관련 소스를 살펴봅니다.")],
-  impact: ["Impact Analysis", t("변경할 심볼을 선택하고 직접 참조와 간접 영향 경로를 확인합니다.")],
-  live: ["Live Changes", t("외부 편집 이후 감지한 파일, 심볼, 관계의 변경 기록입니다.")],
-  verify: ["Change Guardian", t("기준점과 비교해 새 오류와 검토가 필요한 코드를 확인합니다.")],
-  contracts: language === "ko" ? ["변경 계약", "수정 허용 범위와 보호 조건을 정하고 실제 검증 근거를 검토합니다."] :
-    ["Change Contract", "Define what may change and review the evidence before accepting results."],
-  arena: language === "ko" ? ["Arena", "동일한 소스 기준에서 독립 검토 결과와 실제 근거를 비교합니다."] :
-    ["Arena", "Compare independent reviews and observed evidence on the same source snapshot."],
-  verification: [t("통합 검증"), language === "ko" ? "요구사항별 근거와 아직 필요한 검증을 확인합니다." :
-    "See the evidence for each requirement and the checks still needed."],
-  architecture: ["Architecture Guardian", t("프로젝트의 규칙과 실제 의존 관계를 대조합니다.")],
-  risks: ["Change Inspector", t("공개 API, 코드 관계와 검증 근거의 변화를 확인합니다.")],
-  performance: ["Performance", t("실측 분석 시간과 캐시·컴파일러 구성의 상태를 확인합니다.")],
-  agents: ["Agent Hub", t("설치와 등록 상태, 실제 MCP 호출을 확인합니다.")],
-  memory: ["Project Memory", t("개발 규칙과 결정, 작업 근거를 찾아봅니다.")],
-  tasks: ["Task Center", t("담당 작업, 관측된 변경과 검증 상태를 확인합니다.")],
-  handoff: ["Handoff Center", t("완료된 단계와 다음 에이전트가 이어갈 내용을 확인합니다.")],
-  context: ["Context Inspector", t("선별한 파일과 전달 근거, 데이터 크기를 확인합니다.")],
+const subtitles = {
+  workflow: "작업 범위를 승인하고 실제 변경과 검증 근거를 확인하세요.",
+  overview: "프로젝트 분석 상태, 의존성, 최근 변경을 확인합니다.",
+  map: "컴파일러가 확인한 관계를 따라가며 관련 소스를 살펴봅니다.",
+  impact: "변경할 심볼을 선택하고 직접 참조와 간접 영향 경로를 확인합니다.",
+  live: "외부 편집 이후 감지한 파일, 심볼, 관계의 변경 기록입니다.",
+  verify: "기준점과 비교해 새 오류와 검토가 필요한 코드를 확인합니다.",
+  contracts: "수정 허용 범위와 보호 조건을 정하고 실제 검증 근거를 검토합니다.",
+  arena: "동일한 소스 기준에서 독립 검토 결과와 실제 근거를 비교합니다.",
+  verification: "요구사항별 근거와 아직 필요한 검증을 확인합니다.",
+  architecture: "프로젝트의 규칙과 실제 의존 관계를 대조합니다.",
+  risks: "공개 API, 코드 관계와 검증 근거의 변화를 확인합니다.",
+  performance: "실측 분석 시간과 캐시·컴파일러 구성의 상태를 확인합니다.",
+  agents: "설치와 등록 상태, 실제 MCP 호출을 확인합니다.",
+  memory: "개발 규칙과 결정, 작업 근거를 찾아봅니다.",
+  tasks: "담당 작업, 관측된 변경과 검증 상태를 확인합니다.",
+  handoff: "완료된 단계와 다음 에이전트가 이어갈 내용을 확인합니다.",
+  context: "선별한 파일과 전달 근거, 데이터 크기를 확인합니다.",
 };
 
 async function request(name, args = {}) {
   const response = await fetch("/api", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, ...args }) });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error ?? t("분석 요청을 처리하지 못했습니다."));
+  if (!response.ok) throw new Error(localizeError(result.error ?? t("분석 요청을 처리하지 못했습니다.")));
   return result;
 }
 
@@ -116,13 +113,16 @@ async function refresh(force = false) {
     const prior = state.data;
     const next = await request("workspace");
     state.data = next;
-    document.querySelector("#project-name").textContent = next.name;
+    const projectName = document.querySelector("#project-name");
+    projectName.textContent = next.name;
+    delete projectName.dataset.i18n;
     document.querySelector("#branch").textContent = next.status.branch || "";
     document.querySelector("#watch-state").textContent = next.status.watching ? t("로컬 파일 감시 중") : t("주기적 상태 확인");
     paintStatus(next.status);
     const activityChanged = JSON.stringify(prior?.activity) !== JSON.stringify(next.activity);
     const writing = document.activeElement?.matches("input, textarea, select");
     const collaborationChanged = prior?.collaborationVersion !== next.collaborationVersion;
+    if (state.view === "contracts" && contractUI.editing() && !force) return;
     if (force || !prior || prior.status.revision !== next.status.revision ||
       (["overview", "agents"].includes(state.view) && activityChanged && !writing) ||
       (["memory", "tasks", "handoff", "agents"].includes(state.view) && collaborationChanged && !writing) ||
@@ -182,10 +182,11 @@ function openLocation(file, line) {
 
 for (const item of document.querySelectorAll("[data-view]")) item.addEventListener("click", () => nav(item.dataset.view));
 if (embedded) {
-  document.querySelector('[data-view="workflow"]').hidden = false;
+  document.querySelector('#expert-nav [data-view="workflow"]').hidden = false;
+  document.querySelector("#simple-new-task").addEventListener("click", () => contractUI.newDraft());
   const preferences = document.querySelector("#desktop-preferences");
   preferences.hidden = false;
-  preferences.addEventListener("click", () => parent.postMessage("codemind:preferences", "*"));
+  preferences.addEventListener("click", () => parent.postMessage("codemind:preferences", "codemind://app"));
 }
 
 function sourceLines(lines, first, start, end, accent) {
@@ -193,6 +194,62 @@ function sourceLines(lines, first, start, end, accent) {
     const number = index + first;
     return group("span", number >= start && number <= end ? accent : "", element("b", "", number), document.createTextNode(line || " "));
   }));
+}
+
+// Match unchanged lines within the bounded excerpt so they do not inherit the change color.
+function matchingLines(before, after) {
+  const lengths = Array.from({ length: before.length + 1 }, () => new Uint16Array(after.length + 1));
+  for (let i = before.length - 1; i >= 0; i--) {
+    for (let j = after.length - 1; j >= 0; j--) {
+      lengths[i][j] = before[i] === after[j] ? 1 + lengths[i + 1][j + 1] : Math.max(lengths[i + 1][j], lengths[i][j + 1]);
+    }
+  }
+  const left = new Set(), right = new Set();
+  for (let i = 0, j = 0; i < before.length && j < after.length;) {
+    if (before[i] === after[j]) { left.add(i++); right.add(j++); }
+    else if (lengths[i + 1][j] >= lengths[i][j + 1]) i++;
+    else j++;
+  }
+  return [left, right];
+}
+
+function compareCode(diff, beforeLabel, afterLabel) {
+  const [left, right] = matchingLines(diff.before, diff.after);
+  const panels = group("div", "diff-panels");
+  panels.dataset.wrap = String(state.diffWrap);
+  const paint = (lines, unchanged, label, side, sign) => {
+    const preview = group("pre", "code diff-code", ...lines.map((line, index) => {
+      const changed = !unchanged.has(index);
+      const mark = element("b", "diff-mark", (changed ? sign : " ") + " " + (diff.startLine + index));
+      mark.setAttribute("aria-hidden", "true");
+      return group("span", "diff-line " + (changed ? side : ""), mark, element("code", "", line || " "));
+    }));
+    preview.tabIndex = 0;
+    preview.id = "diff-panel-" + side;
+    preview.setAttribute("role", "region");
+    preview.setAttribute("aria-label", label);
+    return group("section", "stack", element("h3", "", label), preview);
+  };
+  panels.append(paint(diff.before, left, beforeLabel, "removed", "−"), paint(diff.after, right, afterLabel, "added", "+"));
+  const wrap = element("input");
+  wrap.type = "checkbox";
+  wrap.id = "diff-wrap";
+  wrap.checked = state.diffWrap;
+  wrap.addEventListener("change", () => {
+    state.diffWrap = wrap.checked;
+    panels.dataset.wrap = String(wrap.checked);
+  });
+  const jump = button(tr("Jump to changed line", "변경 줄로 이동"), () => {
+    for (const preview of panels.querySelectorAll("pre")) {
+      const first = preview.querySelector(".added, .removed");
+      if (first) preview.scrollTop += first.getBoundingClientRect().top - preview.getBoundingClientRect().top;
+    }
+    (panels.querySelector(".added, .removed")?.closest("pre") ?? panels.querySelector("pre"))?.focus({ preventScroll: true });
+  });
+  jump.id = "diff-jump";
+  return group("div", "stack", group("div", "row",
+    group("label", "row", wrap, element("span", "", tr("Wrap long lines", "긴 줄 줄바꿈"))),
+    jump, element("span", "small muted", tr("+ Added · − Removed", "+ 추가 · − 삭제"))), panels);
 }
 
 function traces(items, choose = false) {
@@ -367,7 +424,7 @@ async function codeMap() {
   zoomIn.disabled = state.graphZoom === 1.75;
   return group("div", "map-layout",
     group("section", "panel", group("div", "map-tools", modes, folders, search, scope, depth, kinds,
-      button("Architecture", () => nav("architecture")), state.taskOverlay && button(t("작업 강조 해제"), () => { state.taskOverlay = undefined; resetSelection(); })), graph(map),
+      button(tr("Architecture", "코드 구조 검사"), () => nav("architecture")), state.taskOverlay && button(t("작업 강조 해제"), () => { state.taskOverlay = undefined; resetSelection(); })), graph(map),
       group("footer", "graph-foot", element("span", "legend", t("선택 항목과의 관계")),
         element("span", "", map.total + t("개 중 ") + map.nodes.length + t("개 표시 · 간선 ") + map.edges.length)),
       group("div", "row graph-pager", back, zoomOut, button(t("화면 맞춤"), () => zoom(1)), zoomIn, previous, next)),
@@ -510,7 +567,13 @@ function live() {
     const entries = batch.changes.files.items.map((file) => group("div", "split",
       group("div", "trace-card", element("span", "", labels[file.kind]), element("code", "path", file.from ? file.from + " → " + file.path : file.path)),
       button(t("Diff 보기"), async () => {
-        try { state.diff = { file: file.path, ...(await request("diff", { revision: batch.revision, file: file.path })) }; void render(); }
+        try {
+          state.diff = { file: file.path, ...(await request("diff", { revision: batch.revision, file: file.path })) };
+          await render();
+          const panel = document.querySelector("#live-diff");
+          panel?.scrollIntoView({ block: "start" });
+          panel?.focus({ preventScroll: true });
+        }
         catch (error) { state.message = error.message; void render(); }
       })));
     const symbolChanges = batch.changes.symbols;
@@ -525,10 +588,8 @@ function live() {
       disclosure(t("관계 변경 ") + (batch.changes.relations.added.total + batch.changes.relations.removed.total), list(edges, t("관계 변화가 없습니다."))));
   });
   const diff = state.diff;
-  const preview = diff && card(diff.file, diff.clipped && element("p", "kicker", t("변경 구간의 시작부터 일부 줄을 표시합니다.")),
-    group("div", "columns",
-      group("div", "stack", element("h3", "", t("변경 전")), sourceLines(diff.before, diff.startLine, diff.changedFrom, diff.oldChangedTo, "removed")),
-      group("div", "stack", element("h3", "", t("변경 후")), sourceLines(diff.after, diff.startLine, diff.changedFrom, diff.newChangedTo, "added"))));
+  const preview = diff && Object.assign(card(diff.file, diff.clipped && element("p", "kicker", t("변경 구간의 시작부터 일부 줄을 표시합니다.")),
+    compareCode(diff, t("변경 전"), t("변경 후"))), { id: "live-diff", tabIndex: -1 });
   return group("div", "stack", preview, ...(changes.length ? changes : [card(t("변경 기록"), element("p", "muted", t("현재 세션에서 확인된 변경이 아직 없습니다.")))]));
 }
 
@@ -592,13 +653,15 @@ function agents() {
   const { activity, root, serverEntry } = state.data;
   const sessions = list(activity.sessions.map((item) => group("div", "split", group("div", "trace-card",
     element("strong", "", item.client || t("클라이언트 이름 미확인")), element("span", "path", t("최근 활동 ") + time(item.lastEvent))),
-    element("span", item.state === "running" ? "chip success" : "chip", item.state === "running" ? t("실행 중") : t("종료")))), t("기록된 MCP 세션이 없습니다."));
+    element("span", item.state === "running" ? "chip success" : "chip", item.state === "running" ? tr("Connected", "연결됨") : t("종료")))), t("기록된 MCP 세션이 없습니다."));
   const headers = group("tr", "", ...[t("시각"), t("클라이언트"), t("도구"), t("소요 시간"), t("상태")].map((name) => element("th", "", name)));
   const rows = activity.calls.map((entry) => group("tr", "",
     element("td", "", time(entry.at)), element("td", "", entry.client || t("미확인")), element("td", "path", entry.tool),
     element("td", "", entry.elapsedMs + " ms"), element("td", entry.status === "ok" ? "success" : "error", entry.status === "ok" ? t("성공") : t("오류"))));
   return group("div", "stack", card(t("MCP 세션"), element("span", "path", root), activity.error && element("p", "error", activity.error), sessions),
-    card(t("실제 도구 호출"), rows.length ? group("table", "", group("thead", "", headers), group("tbody", "", ...rows)) : element("p", "muted", t("이 프로젝트에 저장된 호출이 없습니다."))),
+    card(t("실제 도구 호출"), element("p", "small muted", tr("Includes local probes and declared client names. A tool call records MCP activity.",
+      "로컬 점검과 클라이언트가 제공한 이름을 포함합니다. 도구 호출은 MCP 활동 기록입니다.")),
+    rows.length ? group("table", "", group("thead", "", headers), group("tbody", "", ...rows)) : element("p", "muted", t("이 프로젝트에 저장된 호출이 없습니다."))),
     card(t("Codex 연결"), element("p", "muted", t("아래 명령으로 대상 프로젝트를 등록한 뒤 새 Codex 세션을 시작하세요.")),
       element("pre", "output", "codex mcp add codemind -- node " + [serverEntry, root].map((path) => JSON.stringify(path.replaceAll("\\", "/"))).join(" "))));
 }
@@ -609,7 +672,7 @@ const arenaUI = arenaViews({ request, render, navigate: nav, state, element, gro
 const contractUI = contractViews({ request, render, navigate: nav, state, element, group, card, button, list, disclosure, openLocation, openArena: arenaUI.fromContract,
   openVerification, openVerificationDiff });
 const verificationUI = verificationViews({ request, render, navigate: nav, state, element, group, card, button, list, disclosure, openLocation,
-  openContract: contractUI.open, openArena: arenaUI.open, reviewContract: arenaUI.fromContract, sourceLines });
+  openContract: contractUI.open, openArena: arenaUI.open, reviewContract: arenaUI.fromContract, compareCode });
 const workflow = workflowView({ request, render, navigate: nav, state, element, group, card, button, list, disclosure, openLocation,
   contractUI, verificationUI, openArena: arenaUI.fromContract });
 const shared = collaborationViews({ request, render, refresh, navigate: nav, state, element, group, card, button, list, disclosure, time, openContract: contractUI.forTask });
@@ -619,7 +682,17 @@ if (embedded) {
   const destinations = new Set(["overview", "workflow", "tasks", "architecture", "verify", "contracts", "verification", "arena"]);
   let routeVersion = 0;
   window.addEventListener("message", async (event) => {
-    if (event.source !== parent || event.origin !== "codemind://app" || event.data?.type !== "codemind:mindy:route") return;
+    if (event.source !== parent || event.origin !== "codemind://app") return;
+    if (event.data?.type === "codemind:workspace:preferences") {
+      const { language, mode, theme } = event.data.preferences ?? {};
+      if (Object.values({ language, mode, theme }).some((value) => typeof value !== "string")) return;
+      setPresentation({ language, mode, theme });
+      clock = makeClock();
+      if (state.progress) paintStatus(state.progress);
+      await render();
+      return;
+    }
+    if (event.data?.type !== "codemind:mindy:route") return;
     const selection = event.data.destination;
     if (!destinations.has(selection?.view)) return;
     const version = ++routeVersion;
@@ -647,7 +720,8 @@ if (embedded) {
 async function render() {
   const id = ++renderId;
   observer?.disconnect();
-  const [title, subtitle] = titles[state.view];
+  const title = viewName(state.view, workspaceMode === "simple");
+  const subtitle = t(subtitles[state.view]);
   const head = group("div", "view-head", group("div", "", element("h1", "", title), element("p", "", subtitle)),
     state.data?.status.revision ? element("span", "chip", t("리비전 ") + state.data.status.revision) : null);
   try {
@@ -658,7 +732,16 @@ async function render() {
     const content = await views[state.view]();
     if (id === renderId) {
       const focused = document.activeElement?.id;
+      const previousDiff = outlet.querySelector("#verification-diff, #live-diff");
+      const scroll = previousDiff && [...previousDiff.querySelectorAll("pre")].map((node) => [node.scrollLeft, node.scrollTop]);
       outlet.replaceChildren(head, content);
+      const currentDiff = outlet.querySelector("#verification-diff, #live-diff");
+      if (previousDiff?.querySelector("h2")?.textContent === currentDiff?.querySelector("h2")?.textContent &&
+          previousDiff?.querySelector("code.path")?.textContent === currentDiff?.querySelector("code.path")?.textContent) {
+        currentDiff?.querySelectorAll("pre").forEach((node, index) => { if (scroll?.[index]) node.scrollTo(...scroll[index]); });
+        const nextFocus = focused && document.getElementById(focused);
+        if (nextFocus && currentDiff?.contains(nextFocus)) nextFocus.focus({ preventScroll: true });
+      }
       if (state.view === "verification") verificationUI.mounted(focused);
     }
   } catch (error) {

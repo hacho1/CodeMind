@@ -1,4 +1,5 @@
-import { language } from "/i18n.js";
+import { language, workspaceMode } from "/i18n.js";
+import { templates, templateChecks } from "/contract-draft.js";
 
 const text = (en, ko) => language === "ko" ? ko : en;
 const stages = {
@@ -6,7 +7,7 @@ const stages = {
   "pending-verification": ["Pending verification", "검증 대기"], violated: ["Violated", "위반"],
   "review-required": ["Review required", "검토 필요"], verified: ["Verified", "검증 완료"],
   accepted: ["Accepted", "최종 수용"], "revision-requested": ["Revision requested", "재수정 요청"],
-  cancelled: ["Cancelled", "취소"], stale: ["Stale", "이전 근거"], passed: ["Passed", "통과"],
+  cancelled: ["Cancelled", "취소"], stale: ["Stale", "재검증 필요"], passed: ["Passed", "통과"],
   failed: ["Failed", "실패"], unverified: ["Unverified", "미검증"],
   "manual-review": ["Manual review required", "수동 검토 필요"], inconclusive: ["Inconclusive", "판단 보류"],
   "not-applicable": ["Not applicable", "해당 없음"],
@@ -16,22 +17,25 @@ const targetKinds = { file: ["File", "파일"], directory: ["Directory", "디렉
   glob: ["Path glob", "경로 패턴"], package: ["Package", "패키지"], symbol: ["Indexed symbol ID", "인덱스 심볼 ID"] };
 const checks = {
   file: ["File integrity", "파일 무결성"], api: ["API compatibility", "API 호환성"], diagnostics: ["TypeScript diagnostics", "TypeScript 진단"],
-  architecture: ["Architecture policy", "아키텍처 규칙"], tests: ["Node tests", "Node 테스트"], manual: ["Manual review", "수동 검토"],
+  architecture: ["Architecture policy", "코드 구조 규칙"], tests: ["Node tests", "Node 테스트"], manual: ["Manual review", "수동 검토"],
 };
 const requirement = (title, check) => ({ title, required: true, check });
-const diagnostics = () => requirement("No new TypeScript errors", { kind: "diagnostics", rule: "no-new" });
-const architecture = () => requirement("No new architecture violations", { kind: "architecture", rule: "no-new" });
-const api = () => requirement("Public API remains compatible", { kind: "api", rule: "public-api", symbols: [] });
+const diagnostics = () => requirement(text("No new TypeScript errors", "새 TypeScript 오류 없음"), { kind: "diagnostics", rule: "no-new" });
 const manual = (title) => requirement(title, { kind: "manual" });
-const templates = {
-  "Bug Fix": () => [diagnostics(), architecture(), manual("Reproduce the bug and verify the expected behavior")],
-  "UI Modification": () => [api(), diagnostics(), manual("Review the visual change and protect the business behavior")],
-  Refactoring: () => [api(), architecture(), manual("Review behavior with approved regression tests")],
-  "Feature Addition": () => [diagnostics(), architecture(), manual("Review the new behavior and protected existing functionality")],
-  "Performance Optimization": () => [api(), manual("Run and review the approved benchmark")],
+const modes = {
+  unrestricted: ["Unrestricted", "제한 없음"], restricted: ["Restricted", "선택한 대상만 수정"], "read-only": ["Read-only", "읽기 전용"],
+};
+const reasons = {
+  mentioned: ["Mentioned in your request", "요청에서 경로 확인"], search: ["Path matches your search", "경로 검색 일치"],
+  "ui-path": ["Name suggests UI; review its role", "이름을 기준으로 한 UI 후보 · 역할 확인 필요"],
+  "previous-protection": ["Protected in a previous approved contract", "이전에 승인한 계약의 보호 대상"],
+  "structure-rule": ["Matches a protected path in the active rules", "현재 코드 구조 규칙의 보호 경로와 일치"],
+  "resolved-dependency": ["Compiler-resolved dependency", "컴파일러가 확인한 의존 관계"],
+  "workspace-test": ["Execution is allowed in project settings", "프로젝트 설정에서 실행 허용"],
+  "test-name": ["Test name matches a selected file", "선택한 파일과 테스트 이름 일치"],
 };
 const blank = (taskId = null) => ({ title: "", request: "", goal: "", assignee: "codex", taskId,
-  scope: { mode: "unrestricted", targets: [] }, protected: [], requirements: [diagnostics()] });
+  scope: { mode: workspaceMode === "simple" ? "restricted" : "unrestricted", targets: [] }, protected: [], requirements: [diagnostics()] });
 const split = (value) => value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
 const defaults = {
   file: { kind: "file", path: "", rule: "exists" }, api: { kind: "api", symbols: [], rule: "public-api" },
@@ -99,7 +103,7 @@ export function contractViews({ request, render, navigate, state, element, group
         change(); void render();
       }),
       field(text(...targetKinds[target.kind]), target.value, (value) => update(target, "value", value)),
-      protectedScope && target.kind === "symbol" && choices(text("Compare", "비교"), [["content", "Contents"], ["signature", "Signature"], ["public-api", "Public API"]],
+      protectedScope && target.kind === "symbol" && choices(text("Compare", "비교"), [["content", text("Contents", "내용")], ["signature", text("Signature", "시그니처")], ["public-api", text("Public API", "공개 API")]],
         target.check ?? "content", (value) => update(target, "check", value)),
       button(text("Remove target", "대상 삭제"), () => { entries.splice(index, 1); change(); void render(); }))),
     button(text("Add target", "대상 추가"), () => { entries.push({ kind: "file", value: "" }); change(); void render(); }));
@@ -114,14 +118,14 @@ export function contractViews({ request, render, navigate, state, element, group
     required.checked = entry.required;
     required.addEventListener("change", () => update(entry, "required", required.checked));
     let fields = [];
-    if (check.kind === "file") fields = [rule([["exists", "Exists"], ["unchanged", "Hash unchanged"], ["absent", "Absent"]]),
+    if (check.kind === "file") fields = [rule([["exists", text("Exists", "파일 있음")], ["unchanged", text("Hash unchanged", "내용이 동일함")], ["absent", text("Absent", "파일 없음")]]),
       field(text("Project-relative path", "프로젝트 상대 경로"), check.path, (value) => update(check, "path", value))];
-    if (check.kind === "api") fields = [rule([["public-api", "Public declaration unchanged"], ["signature", "Selected signature unchanged"]]),
+    if (check.kind === "api") fields = [rule([["public-api", text("Public declaration unchanged", "공개 선언 유지")], ["signature", text("Selected signature unchanged", "선택한 시그니처 유지")]]),
       field(text("Symbol IDs, one per line", "심볼 ID, 한 줄에 하나"), check.symbols.join("\n"), (value) => update(check, "symbols", split(value)), true)];
-    if (check.kind === "diagnostics") fields = [rule([["no-new", "No new errors"], ["resolved", "Resolve specified error"]]),
+    if (check.kind === "diagnostics") fields = [rule([["no-new", text("No new errors", "새 오류 없음")], ["resolved", text("Resolve specified error", "지정한 오류 해결")]]),
       field(text("TS diagnostic code", "TS 진단 코드"), check.code, (value) => update(check, "code", value ? Number(value) : undefined)),
       field(text("Project-relative path", "프로젝트 상대 경로"), check.file, (value) => update(check, "file", value || undefined))];
-    if (check.kind === "architecture") fields = [rule([["no-new", "No new violations"], ["resolved", "Resolve specified finding"], ["no-new-cycles", "No new static cycles"]]),
+    if (check.kind === "architecture") fields = [rule([["no-new", text("No new violations", "새 위반 없음")], ["resolved", text("Resolve specified finding", "지정한 위반 해결")], ["no-new-cycles", text("No new static cycles", "새 정적 순환 의존성 없음")]]),
       field(text("Rule ID", "규칙 ID"), check.ruleId, (value) => update(check, "ruleId", value || undefined)),
       check.rule === "resolved" && field(text("Finding ID", "위반 ID"), check.violationId, (value) => update(check, "violationId", value || undefined))];
     if (check.kind === "tests") fields = data.approved.length ? data.approved.map((file) => {
@@ -140,10 +144,91 @@ export function contractViews({ request, render, navigate, state, element, group
 
   function begin(taskId = null, spec = null, from) {
     clearSelection();
-    form = { spec: structuredClone(spec ?? blank(taskId)), from };
+    form = { spec: structuredClone(spec ?? blank(taskId)), from, template: "", search: "", candidates: null, openSections: new Set() };
   }
+
+  async function loadCandidates(draft) {
+    const { spec, template, search } = draft;
+    const input = { template: templates[template] ? template : undefined, request: spec.request, query: search,
+      files: spec.scope.targets.filter(({ kind }) => kind === "file").map(({ value }) => value) };
+    const result = await request("contract_suggestions", { input });
+    if (form === draft && spec.request === input.request && draft.search === search && draft.template === template) {
+      draft.candidates = result;
+    }
+  }
+
+  function addTarget(entries, target, limit) {
+    if (entries.some(({ kind, value }) => kind === target.kind && value === target.value)) return;
+    if (entries.length >= limit) throw new Error(text("The draft reached its target limit.", "초안에 추가할 수 있는 대상 수에 도달했습니다."));
+    entries.push(target);
+    change();
+  }
+
+  function projectCandidates(draft) {
+    const { candidates, spec } = draft;
+    const candidateDetails = (key, label, ...content) => {
+      const panel = disclosure(label, ...content);
+      panel.open = draft.openSections.has(key);
+      // Record the summary action before an in-flight dashboard refresh can replace the disclosure.
+      panel.querySelector("summary").addEventListener("click", () => {
+        if (panel.open) draft.openSections.delete(key);
+        else draft.openSections.add(key);
+      });
+      return panel;
+    };
+    const suggestion = ({ path, indexed, reasons: basis, related, rules }, ...actions) => group("div", "stack trace-card",
+      element("code", "path", path),
+      noteBox([indexed ? text("Indexed file", "분석한 파일") : text("Existing file", "실제로 존재하는 파일"),
+        ...basis.map((key) => text(...reasons[key])),
+        ...related, ...rules].join(" · ")),
+      group("div", "row", ...actions));
+    const addProtected = (target) => ctl(text("Protect file", "파일 보호"), () => addTarget(spec.protected, target, 20));
+    const addTest = ({ path, runnable }) => {
+      if (spec.requirements.some(({ check, description }) => check.kind === "tests" && check.files.includes(path) ||
+          check.kind === "manual" && description === path)) return;
+      if (spec.requirements.length >= 16) throw new Error(text("The draft reached its check limit.", "완료 조건을 추가할 수 있는 한도에 도달했습니다."));
+      const entry = runnable ? requirement(text("Run selected regression test", "선택한 회귀 테스트 실행"), { kind: "tests", files: [path] }) :
+        { ...manual(text("Confirm behavior with the project test runner", "프로젝트 테스트 실행기로 동작 확인")), description: path };
+      spec.requirements.push(entry);
+      change();
+    };
+    return card(text("Project candidates", "프로젝트 파일 후보"),
+      noteBox(text("Search existing files or look up paths in the original request. Select each path yourself. Review any scope limits and test relevance.",
+        "실제 파일을 검색하거나 요청에 적은 경로를 찾아보세요. 대상은 직접 선택하고 분석 범위와 테스트 관련성을 확인하세요.")),
+      group("div", "row", field(text("File name or path", "파일 이름 또는 경로"), draft.search, (value) => { draft.search = value; }),
+        ctl(text("Find project candidates", "프로젝트 후보 찾기"), () => loadCandidates(draft))),
+      candidates && group("div", "stack smart-candidate-results",
+        element("h3", "", text("Paths to review", "검토할 파일")),
+        list(candidates.allowed.map((entry) => {
+          const target = { kind: "file", value: entry.path };
+          const included = spec.scope.targets.some(({ kind, value }) => kind === "file" && value === entry.path);
+          const allow = spec.scope.mode !== "read-only" && !included && ctl(text("Allow file", "파일 수정 허용"), async () => {
+            addTarget(spec.scope.targets, target, 16);
+            spec.scope.mode = "restricted";
+            await loadCandidates(draft);
+          }, "primary");
+          return suggestion(entry, allow, included && element("span", "chip", text("Selected", "선택됨")), addProtected(target));
+        }), text("No existing path matched. Check the spelling and project scope, or enter a target in the editor.",
+          "일치하는 파일이 없습니다. 경로와 분석 범위를 확인하거나 편집기에 대상을 입력하세요.")),
+        (candidates.protected.length > 0 || candidates.symbols.length > 0) && candidateDetails("protection", text("Protection candidates", "보호 후보"),
+          list(candidates.protected.map((entry) => suggestion(entry, addProtected({ kind: "file", value: entry.path }))), ""),
+          list(candidates.symbols.map(({ id, name, file, line }) => group("div", "trace-card",
+            element("strong", "", name), element("code", "path", file + ":" + line),
+            noteBox(text("Exported declaration in a selected or directly related file", "선택한 파일 또는 직접 연결된 파일의 공개 선언")),
+            ctl(text("Protect public API", "공개 API 보호"), () => addTarget(spec.protected, { kind: "symbol", value: id, check: "public-api" }, 20)))), "")),
+        candidates.tests.length > 0 && candidateDetails("tests", text("Test candidates", "테스트 후보"),
+          noteBox(text("A matching path does not establish behavior coverage. Authorize each run separately during verification.",
+            "파일 후보를 찾은 상태입니다. 확인할 동작을 검토하고 테스트 실행은 검증 단계에서 별도로 승인하세요.")),
+          list(candidates.tests.map((entry) => suggestion(entry, ctl(entry.runnable ? text("Add test check", "테스트 조건 추가") :
+            text("Add manual check", "수동 검토 조건 추가"), () => addTest(entry)))), ""))));
+  }
+
   function builder(data) {
     const { spec, from } = form;
+    const draft = form;
+    const selectedTemplate = templates[draft.template];
+    const readOnly = spec.scope.mode === "read-only";
+    const validScope = spec.scope.mode !== "restricted" || spec.scope.targets.length > 0;
     const previewPanel = preview && card(text("Review draft", "초안 검토"), element("p", "", preview.spec.title),
       noteBox(text("Approved rules will be tied to the current project and revision.", "승인한 조건은 현재 프로젝트 및 리비전에 연결됩니다.")),
       list(preview.warnings.map((line) => element("span", "warning", line)), ""),
@@ -156,29 +241,46 @@ export function contractViews({ request, render, navigate, state, element, group
     return group("div", "stack",
       card(from ? text("New revision draft", "새 리비전 초안") : text("New change contract", "새 변경 계약"),
         field(text("Contract title", "계약 제목"), spec.title, (value) => update(spec, "title", value)),
-        field(text("Original request", "최초 사용자 요청"), spec.request, (value) => update(spec, "request", value), true),
+        field(text("Original request", "최초 사용자 요청"), spec.request, (value) => {
+          draft.candidates = null;
+          document.querySelector(".smart-candidate-results")?.remove();
+          update(spec, "request", value);
+        }, true),
+        noteBox(text("Paste the original prompt here. Review its goal, protected files and completion checks yourself. The text is saved with the draft.",
+          "AI에게 보낼 요청 원문을 붙여넣을 수 있습니다. 목표, 보호 대상과 완료 조건을 확인하세요. 원문은 초안에 함께 저장합니다.")),
         field(text("Change goal", "변경 목표"), spec.goal, (value) => update(spec, "goal", value), true),
         choices(text("Assigned to", "담당 에이전트"), [["codex", "Codex"], ["claude-code", "Claude Code"], ["antigravity", "Antigravity"], ["human", text("User", "사용자")]],
           spec.assignee, (value) => update(spec, "assignee", value)),
         spec.taskId && element("code", "path", text("Linked task ", "연결 작업 ") + spec.taskId),
-        choices(text("Starter template", "계약 템플릿"), [["", text("Select template", "템플릿 선택")], ...Object.keys(templates).map((name) => [name, name])],
-          "", (value) => {
-            if (!value) return;
-            const requirements = templates[value]();
-            if (data.approved.length) requirements.push(requirement("Approved regression tests", { kind: "tests", files: [] }));
-            update(spec, "requirements", requirements, true);
-          })),
-      card(text("Change scope", "변경 범위"), choices(text("Scope mode", "범위 모드"), [["unrestricted", text("Unrestricted", "제한 없음")], ["restricted", text("Restricted", "제한 적용")]],
+        choices(text("Starter template", "계약 템플릿"), [["", text("Select template", "템플릿 선택")],
+          ...Object.entries(templates).map(([key, { title }]) => [key, text(...title)]),
+          ...(workspaceMode === "expert" ? [["performance", text("Performance optimization", "성능 최적화")]] : [])],
+          draft.template, (value) => { draft.template = value; change(); void render(); }),
+        selectedTemplate && noteBox(text(...selectedTemplate.scope)),
+        draft.template && ctl(text("Apply draft template", "초안 템플릿 적용"), async () => {
+          spec.requirements = selectedTemplate ? templateChecks(draft.template, text) :
+            [...templateChecks("refactor", text).slice(0, 2), manual(text("Review the approved benchmark", "승인된 벤치마크 결과 확인"))];
+          if (draft.template === "security") spec.scope = { mode: "read-only", targets: [] };
+          change();
+          await loadCandidates(draft);
+        }),
+        draft.template && noteBox(text("Applying the template replaces the draft checks. Review them before saving and approving the contract.",
+          "템플릿을 적용하면 초안의 완료 조건이 바뀝니다. 저장하고 승인하기 전에 내용을 확인하세요."))),
+      projectCandidates(draft),
+      card(text("Change scope", "변경 범위"), choices(text("Scope mode", "범위 모드"), localized(modes),
         spec.scope.mode, (mode) => {
-          if (mode === "unrestricted") spec.scope.targets = [];
+          if (mode !== "restricted") spec.scope.targets = [];
           update(spec.scope, "mode", mode, true);
-        }), noteBox(text("Protected targets take priority when paths overlap.", "범위가 겹치면 보호 대상을 우선 적용합니다."))),
-      spec.scope.mode === "restricted" && boundaryEditor(text("Allowed targets", "수정 허용 대상"), spec.scope.targets),
-      boundaryEditor(text("Protected targets", "보호 대상"), spec.protected, true),
+        }), noteBox(readOnly ? text("Any observed edit is outside this contract's scope.", "관측된 수정은 이 계약의 허용 범위 밖으로 표시됩니다.") :
+          text("Protected targets take priority when paths overlap.", "범위가 겹치면 보호 대상을 우선 적용합니다."))),
+      spec.scope.mode === "restricted" && boundaryEditor(text("Allowed targets", "수정 허용 범위"), spec.scope.targets),
+      boundaryEditor(text("Protected targets", "보호 대상 파일과 심볼"), spec.protected, true),
       card(text("Acceptance criteria", "완료 조건"), ...spec.requirements.map((entry, index) => requirementEditor(entry, index, data)),
         button(text("Add criterion", "조건 추가"), () => { spec.requirements.push(manual("")); change(); void render(); })),
-      group("div", "row", ctl(text("Preview contract", "계약 미리보기"), async () => { preview = await request("contract_preview", { spec }); }, "primary"),
-        button(text("Close draft editor", "편집 닫기"), () => { clearSelection(); void render(); })), previewPanel);
+      group("div", "row", ctl(text("Preview contract", "계약 미리보기"), async () => {
+        if (!validScope) throw new Error(text("Select a file or explicitly change the allowed scope.", "수정 허용 파일을 선택하거나 범위 모드를 직접 바꾸세요."));
+        preview = await request("contract_preview", { spec });
+      }, "primary"), button(text("Close draft editor", "편집 닫기"), () => { clearSelection(); void render(); })), previewPanel);
   }
 
   const expected = ({ id, version, revision }) => ({ id, version, revision });
@@ -353,8 +455,8 @@ export function contractViews({ request, render, navigate, state, element, group
             await request("contract_approve", { input: expected(contract), fingerprint: approval.fingerprint }); approval = null;
           }, "primary"))),
       group("div", "columns",
-        card(text("Allowed scope", "허용 범위"), noteBox(contract.spec.scope.mode), list(contract.spec.scope.targets.map((target) => element("code", "path", labelTarget(target))), "")),
-        card(text("Protected boundaries", "보호 경계"), list(contract.spec.protected.map((target) => element("code", "path", labelTarget(target))), text("No protected targets.", "보호 대상 없음")))),
+        card(text("Allowed scope", "수정 허용 범위"), noteBox(text(...modes[contract.spec.scope.mode])), list(contract.spec.scope.targets.map((target) => element("code", "path", labelTarget(target))), "")),
+        card(text("Protected boundaries", "보호 대상 파일과 심볼"), list(contract.spec.protected.map((target) => element("code", "path", labelTarget(target))), text("No protected targets.", "보호 대상 없음")))),
       !validation && card(text("Acceptance criteria", "완료 조건"), list(contract.spec.requirements.map((row) => group("div", "split",
         element("span", "", row.title), status("unverified"))), "")),
       validation && findings(contract, validation, data),
@@ -367,8 +469,8 @@ export function contractViews({ request, render, navigate, state, element, group
         noteBox(text("Includes relative paths, contract titles, requirement results, and evidence positions. Review before sharing.",
           "상대 경로, 계약 제목, 요구사항 결과와 근거 위치를 포함합니다. 공유 전에 검토하세요.")),
         element("pre", "output", exportPacket.json),
-        group("div", "row", button("Download JSON", () => download(exportPacket.json, "json", selected)),
-          button("Download Markdown", () => download(exportPacket.md, "md", selected)))),
+        group("div", "row", button(text("Download JSON", "JSON 내려받기"), () => download(exportPacket.json, "json", selected)),
+          button(text("Download Markdown", "Markdown 내려받기"), () => download(exportPacket.md, "md", selected)))),
       group("div", "row", button(historyOpen ? text("Hide history", "기록 숨기기") : text("Show history", "기록 표시"), () => { historyOpen = !historyOpen; void render(); }),
         reviewReport && button(text("Return to current report", "현재 보고서로 돌아가기"), () => { reviewReport = null; void render(); })),
       history && card(text("Revision and decision history", "리비전 및 판단 기록"),
@@ -379,7 +481,7 @@ export function contractViews({ request, render, navigate, state, element, group
         })),
         list(history.events.items.map((row) => group("div", "trace-card",
           noteBox(row.createdAt + " · " + row.kind + " · " + row.actor.label),
-          row.evidence && noteBox("Unverified MCP statement · " + row.evidence.summary), row.note && noteBox(row.note))), "")));
+          row.evidence && noteBox(text("Unverified MCP statement · ", "검증되지 않은 MCP 진술 · ") + row.evidence.summary), row.note && noteBox(row.note))), "")));
   }
 
   setInterval(async () => {
@@ -393,6 +495,7 @@ export function contractViews({ request, render, navigate, state, element, group
 
   return {
     changeContract,
+    editing: () => Boolean(form || pending),
     addTarget(target) {
       if (!form) begin(taskHint ?? null);
       form.spec.scope.mode = "restricted";

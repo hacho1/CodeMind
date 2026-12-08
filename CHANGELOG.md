@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.2
+
+- Add Simple Mode and retain the full Expert workspace for returning profiles. Update English or Korean without restarting the open workspace.
+- Suggest existing project paths, protection and test candidates from the contract editor. Five draft templates include a read-only security scope and keep approval separate.
+- Explain blockers and test authorization in plain language, remove the duplicate activation action from the Inventory walkthrough, and copy development and revision instructions in either language.
+- Compare current code from verification evidence with line wrapping, visible changes and keyboard focus restoration.
+
+[Release notes](docs/1.0.2_RELEASE_NOTES.md) · [Validation](docs/1.0.2_VALIDATION.md)
+
 ## 1.0.1
 
 - Show protected changes, out-of-scope edits, architecture findings, failed requirements, unrun required checks, stale evidence, and pending decisions above the requirement counts. Count shared blockers once and retain technical failures after exceptions.

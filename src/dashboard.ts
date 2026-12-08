@@ -84,6 +84,7 @@ const assets = new Map([
   ["/collaboration.js", ["collaboration.js", "text/javascript; charset=utf-8"]],
   ["/analysis.js", ["analysis.js", "text/javascript; charset=utf-8"]],
   ["/contracts.js", ["contracts.js", "text/javascript; charset=utf-8"]],
+  ["/contract-draft.js", ["contract-draft.js", "text/javascript; charset=utf-8"]],
   ["/arena.js", ["arena.js", "text/javascript; charset=utf-8"]],
   ["/verification.js", ["verification.js", "text/javascript; charset=utf-8"]],
   ["/workflow.js", ["workflow.js", "text/javascript; charset=utf-8"]],

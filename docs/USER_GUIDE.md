@@ -2,6 +2,7 @@
 
 ## Define, Develop, Verify
 
+- In **Settings → Workspace mode**, choose a guided Simple Mode or the full Expert Mode. **Home → New task** uses the same contracts and approvals as the expert editor. Templates suggest checks, and candidate search validates paths against the project. [Workspace modes](USER_MODES.md) · [Smart Contract](SMART_CONTRACT.md)
 - **Define** opens Task Center and the contract builder. Save a task if you need a shared work record. Draft the goal, allowed edit locations, protected files or symbols, and verification criteria. Review the baseline, approve the draft, and activate the approved revision.
 - **Develop** shows running MCP sessions observed for this project and changes against the selected contract. Copy the contract instructions when the agent is ready. Use Code Map and Impact Analysis to investigate related symbols and Live Changes for source diffs.
 - **Verify** opens the selected contract in Unified Verification. Review the original request, changed paths, required checks, and actual test execution. Approve the displayed test plan before running it. Review architecture, current evidence, and optional published Arena findings. Record the final decision in Change Contract. A recorded exception keeps the evidence and technical status.
@@ -30,6 +31,6 @@ In Task Center, record the goal, owner, completed and remaining work, affected f
 
 The bundled Inventory walkthrough uses actual TypeScript edits and Node tests. Start the normal or protected-edit scenario in **Guided Workflow**. The workspace also includes an architecture example and an optional Arena fixture. **Reset demo** creates a new managed copy and keeps the previous demo as a local backup. [Demo scenarios and reset](DEMO_GUIDE.md)
 
-Select English or Korean and light or dark theme in **Settings**. Code, project-provided text, compiler messages, and some technical/provider error text use their source language.
+Select English or Korean and light or dark theme in **Settings**. The open project's selection and draft remain in the workspace when settings change. Code, project-provided text, compiler messages, and some technical/provider error text use their source language. [Localization](LOCALIZATION.md)
 
 [Troubleshooting and data recovery](TROUBLESHOOTING.md)

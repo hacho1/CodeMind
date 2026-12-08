@@ -20,6 +20,7 @@ import { previewRules, readRuleDraft, saveRules } from "./rule-editor.ts";
 import { seedDemo } from "./demo.ts";
 import { Contracts } from "./contracts.ts";
 import { contractDecision, contractDetail, contractReview, contractSpec, contractVersion } from "./contract-schema.ts";
+import { contractSuggestions, smartTemplates } from "./contract-suggestions.ts";
 import { contractDemo, demoSteps } from "./contract-demo.ts";
 import { Arena } from "./arena.ts";
 import { arenaCreate, arenaDecision, arenaId, arenaParticipantOutcome, arenaReview, arenaRotate } from "./arena-schema.ts";
@@ -119,6 +120,10 @@ const contractOperation = z.discriminatedUnion("name", [
   z.strictObject({ name: z.literal("contract_detail"), input: contractDetail }),
   z.strictObject({ name: z.literal("contract_preview"), spec: contractSpec }),
   z.strictObject({ name: z.literal("contract_save"), spec: contractSpec, from: contractVersion.optional() }),
+  z.strictObject({ name: z.literal("contract_suggestions"), input: z.strictObject({
+    template: z.enum(smartTemplates).optional(), request: z.string().max(1800), query: z.string().max(320),
+    files: z.array(z.string().max(320)).max(16),
+  }) }),
   z.strictObject({ name: z.literal("contract_approve"), input: contractVersion, fingerprint: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.strictObject({ name: z.literal("contract_decision"), input: contractDecision }),
   z.strictObject({ name: z.literal("contract_validate"), input: contractVersion, runTests: z.boolean() }),
@@ -132,6 +137,11 @@ function handleContract(value: unknown) {
   if (action.name === "contract_detail") return contracts.detail(action.input);
   if (!desktop) throw new Error("Use the CodeMind desktop app to approve, run, or edit contracts.");
   switch (action.name) {
+    case "contract_suggestions": {
+      const previous = contracts.list().items.filter(({ scopeMatches, status }) => scopeMatches && status !== "draft" && status !== "cancelled")
+        .flatMap(({ id }) => contracts.detail({ id, section: "summary", offset: 0, limit: 1 })?.contract?.spec.protected ?? []);
+      return contractSuggestions(workspace, action.input, approved, previous);
+    }
     case "contract_preview": return contracts.preview(action.spec);
     case "contract_save": return contracts.save(action.spec, action.from);
     case "contract_approve": return contracts.approve(action.input, action.fingerprint);
